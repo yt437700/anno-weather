@@ -6,7 +6,7 @@ A weather plugin for Anno.
 
 为 Anno 提供天气信息展示与天气预报相关功能。
 
-Overview
+## Overview
 
 Anno Weather 是一个面向 Anno 的天气插件项目。
 
@@ -18,7 +18,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - 可维护：保持清晰的模块划分和代码结构。
 - 可扩展：天气数据、分析算法与 UI 相互独立，方便后续协作开发。
 
-Features
+## Features
 
 当前规划的基础功能：
 
@@ -30,16 +30,16 @@ Features
 
 具体功能以实际代码实现为准。
 
-Technology
+## Technology
 
 - TypeScript
 - Anno Plugin SDK
 - HTML / CSS
 - Bootstrap Icons
 
-Project Status
+## Project Status
 
-Development
+`**Development**`
 
 项目目前处于第一版 Base 开发阶段。
 
@@ -47,7 +47,7 @@ Development
 
 尚未正式实现或验证的功能，不应视为已经可用。
 
-Development
+## Development
 
 本项目基于 Anno Plugin SDK 开发。
 
@@ -66,7 +66,7 @@ Development
 
 具体构建和运行方式以仓库内的开发配置及文档为准。
 
-Contributing
+## Contributing
 
 欢迎对项目进行改进和协作开发。
 
@@ -83,8 +83,8 @@ Contributing
 - UI 修改应提供实际运行截图。
 - 不得将未经验证的功能标记为已完成。
 
-License
+## License
 
 This project is licensed under the "MIT License" (./LICENSE).
 
-Copyright (c) 2026 [Copyright Holder]
+Copyright (c) 2026 yt437700
