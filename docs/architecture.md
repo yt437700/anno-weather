@@ -1,0 +1,144 @@
+# 架构与数据流（第一版 Base）
+
+## 1. 模块结构
+
+```text
+src/
+├── main.ts              插件入口：生命周期、事件订阅、挂载/卸载调度（唯一 host 对象）
+├── globals.d.ts         插件工程的最小 Node/定时器环境声明（不引入 @types/node）
+├── weather/             天气业务（不碰 DOM / UI）
+│   ├── types.ts         **公共数据契约**：WeatherLocation / HourlyPoint / DailyPoint /
+│   │                    AirQuality / WeatherSnapshot / WeatherState
+│   ├── codes.ts         WMO 天气码→中文/图形、蒲福风力、风向、中国 AQI（PM2.5/PM10）纯算法
+│   ├── client.ts        Open-Meteo 请求（URL 组装 + node:https + 响应解析 + 缺失项登记）
+│   ├── analysis.ts      分析（体感分档、降水判断、提醒生成、详情文案）与格式化
+│   └── service.ts       数据状态机 + anno.storage 缓存 + 定时刷新 + 失败退避
+└── ui/                  界面（只读 WeatherState / WeatherView）
+    ├── view.ts          WeatherState → WeatherView（全部展示文本、状态文案）
+    ├── icons.ts         扩展天气 SVG 符号（沿用负责人图形语言）+ 浮窗小图标
+    ├── widget.ts        主页面浮窗：挂载 / 更新 / 卸载（DOM 句柄）
+    ├── modal.ts         天气详情 Modal：宿主 Modal + 负责人 HTML/CSS + 数据绑定
+    └── generated.ts     （构建产物，gitignore）负责人 HTML/CSS 的作用域化 + 字体内联版本
+ui/                      负责人提供的天气 UI 源文件（原样保存，未改动）
+scripts/
+├── build-ui-assets.js   ui/* → src/ui/generated.ts
+└── devkit-e2e.js        真实 Electron（DevKit 沙箱）验证 + 截图
+```
+
+依赖方向严格单向：`main → ui → view → weather/(analysis|types|codes)`；
+`weather/*` 不依赖 `ui/*`；`ui/*` 只通过 `WeatherState`/`WeatherView` 拿数据。
+
+## 2. 数据流
+
+```text
+Open-Meteo
+ /v1/forecast        ─┐
+ /v1/air-quality     ─┤ node:https（client.ts）
+                        ▼
+               parseForecast / parseAirQuality
+                        ▼
+                 WeatherSnapshot（缺失项 → snapshot.missing）
+                        ▼
+          weather/service.ts（状态机 + 缓存）
+             ├─ anno.storage["weather.snapshot.v1"]（读缓存 / 写缓存）
+             └─ subscribe → WeatherState（phase/source/error/stale/missing/revision）
+                        ▼
+             ui/view.ts: buildWeatherView(state)
+             ├─ analyzeWeather(snapshot)  → 结论/提醒/详情文案
+             └─ 状态文案（加载中 / 暂不可用 / 缓存 / 数据不完整）
+                        ▼
+             WeatherView（全部展示文本，按 revision 去重）
+                        ▼
+        ui/widget.ts（主页面浮窗）      ui/modal.ts（详情 Modal）
+```
+
+数据层与 DOM 层完全独立：取数/缓存/重试不依赖页面是否就绪，页面没挂上时数据照样更新，挂上时
+用当前 `WeatherView` 渲染（两种时序都正确）。
+
+## 3. 状态（任务书 §5.6）
+
+| 状态 | WeatherState | 界面表现 |
+|---|---|---|
+| 初始化中 | `phase="initializing"`, `snapshot=null` | 浮窗 `--° 加载中`；Modal `加载中` |
+| 数据加载中 | `phase="loading"`（可带上一份 snapshot） | 有旧快照则继续展示；否则同上 |
+| 获取成功 | `phase="ready"`, `source="live"` | 真实数据 + 更新时间 |
+| 获取失败 | `phase="error"`, `error=原因` | 有快照：降级展示并明确「缓存」；无快照：`天气暂不可用` |
+| 数据暂不可用 | `phase="error"`, `snapshot=null`, `source="none"` | 浮窗 `--° 天气暂不可用`；Modal 占位 + 提示 |
+| 数据不完整 | `snapshot.missing.length > 0` | 缺失字段显示 `—`；主卡结论第二行「数据不完整，仅供参考。」；空气质量缺省「暂无数据」 |
+
+`source`：`live`=本次实时获取成功；`cache`=展示的是缓存（获取失败回落，或缓存过期）；`none`=无数据。
+`stale`：缓存超过 2 小时为 true（界面同样标「缓存」）。
+
+## 4. 浮窗 ↔ 详情 Modal 的连接
+
+```text
+公告页 (webview.dom)
+  #anno-weather-widget  ── click（AnnoElement.addEventListener）──▶ main.openDetail()
+                                                                       │
+                                        buildWeatherView(state) ───────┤
+                                                                       ▼
+                                             modal.open(view)  ──▶ anno.createModal（宿主外壳）
+                                                                       │
+                                     container: <style> + <div>.setInnerHTML(负责人 HTML)
+                                                + 缓存句柄 + applyData(view)
+                                                                       ▼
+                                                                   modal.show()
+```
+
+- **只有一个入口**：浮窗 click。点击不会重复绑定（挂载时订阅一次、cleanup 时取消一次）；
+  重复点击只会 `modal.open(view)`（同一个 Modal 复用，不重复 `createModal`）。
+- 用户通过宿主外壳关闭（关闭按钮 / 遮罩 / Escape）→ 宿主回调 `onClose` → 记录日志；
+  再次点击浮窗仍是同一个 Modal。
+- 数据变化（`service.subscribe`）→ 浮窗 `setInnerHTML` 更新；Modal 已打开时 `modal.update(view)`
+  只改已缓存句柄的文字/属性（不重建 DOM）。未打开时不操作。
+- 内容重建只在 `readyState.sessionId` 变化（页面 reload / 导航）或首次打开时发生。
+
+## 5. 生命周期
+
+```text
+initialize(anno)
+  ├─（重复 initialize）先 teardown() 清上一轮
+  ├─ 订阅 webview:page-ready / announcement-shell-ready / webview:reloaded（先订阅后检查）
+  ├─ 创建 weather service → subscribe(onStateChange) → start()（读缓存 + 首次取数 + 定时器）
+  └─ tryMount("init")：readyState.mountAllowed 为真才挂浮窗
+webview:page-ready / announcement-shell-ready → tryMount(触发源)
+  ├─ 未就绪 → 直接返回，等事件
+  └─ 已就绪 → dom.getRoot → <style> + <div> → appendChild → click 订阅 → dom.querySelector 回读
+webview:reloaded
+  ├─ 丢弃浮窗引用（旧文档句柄已失效，不 remove）
+  └─ modal.handlePageReload()（清 refs、open=false）；等下一轮就绪事件重挂
+destroy()
+  ├─ 退订主程序事件
+  ├─ service.stop()（清自动刷新 + 重试定时器、清监听）
+  ├─ modal.destroy()（宿主外壳移除）
+  ├─ unmountWidget()（先 unsubscribe 再 remove 节点与 style）
+  └─ 清挂载重试定时器、状态归零
+```
+
+## 6. UI 集成方式（负责人 HTML → Modal 内容容器）
+
+负责人交付的是独立静态页（`ui/index.html` + `ui/styles.css` + `ui/assets/*`，749 宽画布）。
+构建期 `scripts/build-ui-assets.js` 只做**机械转写**：
+
+1. 从 `index.html` 抽出 `<svg class="svg-defs">`（天气图形符号）与 `<main class="weather-ui">`，
+   包一层 `<div class="anno-weather-ui" id="anno-weather-ui">`；
+2. `styles.css` 每个选择器加 `.anno-weather-ui` 前缀（`:root`/`html`/`body` → 作用域根），
+   避免 `body{margin:0}`、`*{box-sizing}` 等污染公告页；
+3. `@font-face` 的 `url("assets/...")` 换成 base64 data URL（字体文件内联进 CSS），
+   字体族改名为 `AnnoWeather Noto Sans SC` / `AnnoWeather Bootstrap Icons` 防冲突；
+4. 追加少量**补充规则**（不改原样式）：
+   - `.anno-weather-ui .bi::before { font-family: "AnnoWeather Bootstrap Icons" !important; }`
+     （公告页自己的 Bootstrap Icons 规则会命中伪元素并覆盖字体）；
+   - `@media` 断点对 `#anno-weather-ui-host` 做 `zoom` 缩放（小窗口下 749 画布放不进 Modal 内容区）；
+   - 作用域根字体回退栈（补系统 Noto Sans SC 兜底）。
+
+运行期：`container.createElement("style")` + `setTextContent(生成 CSS)`；`container.createElement("div")`
++ `setInnerHTML(生成 HTML + 扩展 SVG 符号)`；再用 `container.querySelector/All` 取句柄并写数据。
+负责人 HTML/CSS 的类名、结构、尺寸、配色和视觉设计一处未改（`ui/` 源文件逐字节保留）。
+
+## 7. 扩展点（后续协作者）
+
+- 新增/替换数据来源：实现新的 `fetchWeather` 并保持 `WeatherSnapshot` 契约不变；
+- 新增分析：在 `analysis.ts` 增加函数，`WeatherView` 增加字段即可；
+- 新增 UI 字段：在 `modal.ts` 的 `collectRefs` / `applyData` 加一处映射；
+- 变更公共契约（`types.ts`）需同步更新 `docs/weather-data-contract.md` 并通知 UI / 数据协作者。

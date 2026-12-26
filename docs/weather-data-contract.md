@@ -1,0 +1,95 @@
+# 天气数据契约（第一版）
+
+> 状态：第一版（Base）已实现并接入。**结构变更属于破坏性变更**：修改 `src/weather/types.ts`
+> 或本文件的字段前，需要同步 UI、分析算法与外部数据接口的负责人。
+>
+> 说明：当前工作区在本次开发前只有 README/LICENSE，没有已落地的天气数据接口或算法实现。
+> 第一版 Base 由本插件自己完成 Open-Meteo 的接入与规范化，并把契约固定下来；
+> 后续若接入独立的数据 API / 算法实现，只需实现同一契约（或提出变更评审）。
+
+## 1. 数据来源
+
+| 项 | 值 |
+|---|---|
+| 预报接口 | `https://api.open-meteo.com/v1/forecast` |
+| 空气质量接口 | `https://air-quality-api.open-meteo.com/v1/air-quality` |
+| 鉴权 | 无（公开接口，无需 API Key） |
+| 默认位置 | 海口美兰区（`20.0288, 110.3666`, `Asia/Shanghai`） |
+| 超时 | 单请求 15s；响应体上限 1 MB |
+
+**预报请求参数**（`buildForecastUrl`）：
+`current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m`；
+`hourly=temperature_2m,weather_code,precipitation_probability,precipitation`；
+`daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max`；
+`forecast_days=3`；`timezone=<location.timezone>`。
+
+**空气质量请求参数**：`current=pm2_5,pm10`；`timezone=<location.timezone>`。
+
+## 2. `WeatherSnapshot`（规范化后的原始数据）
+
+不包含任何展示文案；缺失项一律 `null` 并登记到 `missing`。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `location` | `WeatherLocation` | `{ city, latitude, longitude, timezone }` |
+| `fetchedAt` | `string` | 抓取时刻（ISO UTC） |
+| `observedAt` | `string` | 上游观测时间（地点本地时间字符串） |
+| `temperature` | `number \| null` | 当前气温 ℃ |
+| `apparentTemperature` | `number \| null` | 体感温度 ℃ |
+| `humidity` | `number \| null` | 相对湿度 % |
+| `code` / `text` / `icon` | `number \| null` / `string` / `WeatherIconKind` | WMO 天气码 / 中文描述 / 图形类别 |
+| `windKmh` / `windDirectionDeg` / `windGustKmh` | `number \| null` | 风速 km/h / 风向角度 / 阵风 km/h |
+| `hourly` | `HourlyPoint[]` | **未来 6 小时（含当前小时）**：`{ time, hour, temperature, code, icon, precipProbability, precipMm }` |
+| `daily` | `DailyPoint[]` | 今天起最多 3 天：`{ date, code, icon, max, min, precipSum, precipProbabilityMax }` |
+| `air` | `AirQuality \| null` | `{ aqi, category, pm25, pm10 }`（中国 AQI，本版由 PM2.5/PM10 计算） |
+| `missing` | `string[]` | 缺失/不可用的数据项中文名（如 `当前气温`、`空气质量`）；非空 = 数据不完整 |
+
+`WeatherIconKind`：`clear | partly | cloudy | overcast | fog | rain | heavy-rain | snow | thunder | unknown`。
+
+## 3. `WeatherState`（数据层对外唯一状态）
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `phase` | `initializing \| loading \| ready \| error` | 见 `docs/architecture.md` §3 |
+| `snapshot` | `WeatherSnapshot \| null` | 当前展示的快照（可能来自缓存） |
+| `source` | `live \| cache \| none` | 数据是否是本次实时获取的 |
+| `error` | `string` | 最近一次失败原因（成功为 `""`） |
+| `stale` | `boolean` | 快照是否超过 2 小时新鲜期 |
+| `revision` | `number` | 每次状态变化 +1，UI 用来去重 |
+
+## 4. 派生（`analysis.ts`）与视图（`view.ts`）
+
+`WeatherAnalysis`（纯计算，不依赖 UI）：`comfort` / `outlook` / `alerts[]` / `alertText` /
+`alertKind` / `alertCount` / `rainText` / `tempRangeText` / `windText` / `airText` / `complete` / `missing`。
+
+分析规则（确定性启发式，全部基于真实数值，缺失时给 `—` 或说明）：
+
+| 规则 | 判据 |
+|---|---|
+| 体感分档 | 体感温度（缺失时用气温）：<5 寒冷 / <12 偏冷 / <19 凉爽 / <26 总体舒适 / <32 偏热 / ≥32 炎热 |
+| 降水提醒 | 未来 6 小时内首个 `precipProbability ≥ 50%` 的小时（给小时 + 概率）；否则当日 `precipProbabilityMax ≥ 50%` 或 `precipSum ≥ 1mm` 给汇总提醒 |
+| 大风提醒 | 阵风蒲福等级 ≥ 6 级 |
+| 温度提醒 | 最高 ≥ 35℃ 或最低 ≤ 0℃ |
+| 空气质量提醒 | AQI > 100 |
+| 降水详情 | 有高概率小时 → `HH:00 后有雨，预计 X mm`；否则 `今天无明显降水（N%）` |
+| 风力详情 | `<方位> <等级>级，阵风 <等级>级` |
+| 空气质量详情 | `<等级>（AQI <值>）`；无数据 → `暂无数据` |
+
+`WeatherView`（界面直接可用的文本）：`widgetIcon/widgetTemp/widgetDesc`、`heroIcon/heroTempText/
+heroPill/heroMeta/heroSummaryHtml`、`alertCountText/alertText/alertKind`、`hours[6]`、
+`detailRain/detailTemp/detailWind/detailAir`、`sourceText/updatedText`、`revision`。
+
+## 5. 缓存
+
+- 存储：`anno.storage` 键 `weather.snapshot.v1`，值为 `WeatherSnapshot` 的 JSON。
+- 读取：启动时读一次；校验失败/缺失直接忽略（不抛错）。
+- 写入：每次实时获取成功后覆盖写。
+- 新鲜期：2 小时（超过标记 `stale`）。
+- 失败降级：有缓存 → 展示缓存并明确标注「缓存」；无缓存 → 数据暂不可用。
+
+## 6. 缺失策略（不得伪造）
+
+- 上游字段缺失 → `null` + `missing` 登记；界面显示 `—`，不用 0 或默认值顶替；
+- 空气质量接口失败不影响预报展示，只在 `missing` 中加「空气质量」，详情显示「暂无数据」；
+- 逐小时/每日预报缺失 → 界面显示占位列（`—`），图表不画对应数据点；
+- 任何「数据不完整」都会在主卡结论第二行显示「数据不完整，仅供参考。」

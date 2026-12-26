@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>天气 · 今日</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Bootstrap Icons 1.13.1 路径仅用于渐变着色版图标；普通 UI 图标直接使用本地字体类 -->
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+      <!-- 大天气图标：太阳 -->
+      <radialGradient id="sunGrad" cx="38%" cy="30%" r="76%">
+        <stop offset="0%" stop-color="#ffe260"/>
+        <stop offset="52%" stop-color="#ffc91f"/>
+        <stop offset="100%" stop-color="#f2a100"/>
+      </radialGradient>
+      <linearGradient id="rayGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ffdc3c"/>
+        <stop offset="100%" stop-color="#f9b306"/>
+      </linearGradient>
+      <linearGradient id="heroCloudGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="42%" stop-color="#f8fbff"/>
+        <stop offset="100%" stop-color="#cbddf9"/>
+      </linearGradient>
+      <filter id="cloudShadow" x="-20%" y="-35%" width="140%" height="185%">
+        <feDropShadow dx="0" dy="3.5" stdDeviation="3.2" flood-color="#6fa4ec" flood-opacity="0.26"/>
+      </filter>
+      <filter id="softBlur" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="2.4"/>
+      </filter>
+
+      <linearGradient id="dropIconGrad" x1="20%" y1="0%" x2="80%" y2="100%">
+        <stop offset="0%" stop-color="#45baff"/>
+        <stop offset="52%" stop-color="#2498f6"/>
+        <stop offset="100%" stop-color="#0e74ec"/>
+      </linearGradient>
+      <linearGradient id="thermoGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#35b7ff"/>
+        <stop offset="55%" stop-color="#1583f4"/>
+        <stop offset="100%" stop-color="#0b6ce5"/>
+      </linearGradient>
+      <linearGradient id="windIconGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#38b9ff"/>
+        <stop offset="55%" stop-color="#188ff5"/>
+        <stop offset="100%" stop-color="#0b72e9"/>
+      </linearGradient>
+
+      <!-- 小时天气图标 -->
+      <linearGradient id="cloudLightGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#c6d6f0"/>
+        <stop offset="100%" stop-color="#a8bfe7"/>
+      </linearGradient>
+      <linearGradient id="rainCloudGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#9bb9ee"/>
+        <stop offset="100%" stop-color="#7c9de2"/>
+      </linearGradient>
+      <linearGradient id="dropGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#5ab5ff"/>
+        <stop offset="100%" stop-color="#3999f8"/>
+      </linearGradient>
+      <linearGradient id="alertCloudGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#add0ff"/>
+        <stop offset="100%" stop-color="#74a9f7"/>
+      </linearGradient>
+
+      <!-- 折线图 -->
+      <linearGradient id="chartArea" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#d3e7fe" stop-opacity="0.98"/>
+        <stop offset="60%" stop-color="#dfedfd" stop-opacity="0.96"/>
+        <stop offset="100%" stop-color="#e8f2fe" stop-opacity="0.94"/>
+      </linearGradient>
+
+      <path id="dropShape" d="M2.3 0C2.3 0 4.6 3.2 4.6 5.5a2.3 2.3 0 0 1-4.6 0C0 3.2 2.3 0 2.3 0Z"/>
+    </defs>
+
+    <!-- 主视觉：太阳 + 云（参考图天气图标的矢量重绘） -->
+    <symbol id="w-sun-cloud" viewBox="0 0 160 130">
+      <g stroke="url(#rayGrad)" stroke-width="6.5" stroke-linecap="round">
+        <line x1="81" y1="57.2" x2="84.4" y2="59.3"/>
+        <line x1="64.3" y1="70.8" x2="65.6" y2="74.6"/>
+        <line x1="42.7" y1="70.4" x2="41.3" y2="74.1"/>
+        <line x1="26.4" y1="56.3" x2="23" y2="58.2"/>
+        <line x1="23.1" y1="35" x2="19.2" y2="34.2"/>
+        <line x1="34.2" y1="16.5" x2="31.7" y2="13.4"/>
+        <line x1="54.5" y1="9.5" x2="54.6" y2="5.5"/>
+        <line x1="74.7" y1="17.2" x2="77.3" y2="14.2"/>
+        <line x1="85.1" y1="36.1" x2="89.1" y2="35.4"/>
+      </g>
+      <circle cx="54" cy="41" r="26.3" fill="url(#sunGrad)" stroke="#ef9f00" stroke-width="1.4"/>
+      <ellipse cx="46" cy="32" rx="15" ry="11" fill="#ffe570" opacity="0.42" filter="url(#softBlur)"/>
+      <g filter="url(#cloudShadow)">
+        <path d="M39.7 95.9 C27.1 95.9 19.5 86.1 21.2 75.2 C22.9 64.5 32.1 57.5 43.9 59.5 C47.2 44.8 57.3 29 71.6 29 C85.9 29 97.6 40.8 98.5 56.5 C110.3 55.6 119.5 67.4 119.5 80.1 C119.5 89.1 113.6 95.9 105.2 95.9 Z" fill="url(#heroCloudGrad)"/>
+        <path d="M33 72 C44 63 58 58 76 59" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity="0.58"/>
+        <path d="M43 88 C56 81 71 77 86 78" fill="none" stroke="#b6d1f7" stroke-width="6" stroke-linecap="round" opacity="0.20" filter="url(#softBlur)"/>
+      </g>
+    </symbol>
+
+    <!-- 小时天气：多云 -->
+    <symbol id="w-cloud" viewBox="0 0 44 28">
+      <path d="M9.5 27 C4.5 27 1 23.3 1.8 18.6 C2.5 14.2 6.3 11.6 10.5 12.2 C12.1 6.2 17.5 2 23.4 2 C29.6 2 34.6 6.4 35.2 12.3 C39.9 12.2 43 15.8 42.4 20 C42 24.2 38.6 27 34 27 Z" fill="url(#cloudLightGrad)"/>
+    </symbol>
+
+    <!-- 小时天气：小雨 -->
+    <symbol id="w-rain" viewBox="0 0 44 44">
+      <path d="M9.5 27 C4.5 27 1 23.3 1.8 18.6 C2.5 14.2 6.3 11.6 10.5 12.2 C12.1 6.2 17.5 2 23.4 2 C29.6 2 34.6 6.4 35.2 12.3 C39.9 12.2 43 15.8 42.4 20 C42 24.2 38.6 27 34 27 Z" fill="url(#rainCloudGrad)"/>
+      <g fill="url(#dropGrad)">
+        <use href="#dropShape" x="12.4" y="29.3"/>
+        <use href="#dropShape" x="20.7" y="29.3"/>
+        <use href="#dropShape" x="29" y="29.3"/>
+      </g>
+    </symbol>
+
+    <!-- 提醒卡：小雨云 -->
+    <symbol id="w-alert-rain" viewBox="0 0 44 40">
+      <path d="M8.5 25.8 C4 25.8 1.3 22.2 2 18.2 C2.7 13.8 7 11.4 11 12.1 C12.6 6.8 17.2 3 22.8 3 C28.6 3 33.3 6.8 34.6 12.1 C39 11.8 42.2 15.2 42 19.1 C41.8 23 38.6 25.8 34.5 25.8 Z" fill="url(#alertCloudGrad)"/>
+      <path d="M22.5 27.4c0 0 5 6.2 5 9.6a5 5 0 0 1-10 0c0-3.4 5-9.6 5-9.6Z" fill="url(#dropGrad)"/>
+    </symbol>
+
+    <!-- 更多详情标题图标：两行列表 -->
+    <symbol id="u-list" viewBox="0 0 26 23">
+      <g fill="currentColor">
+        <circle cx="3" cy="5" r="2.7"/>
+        <rect x="8.5" y="2.3" width="16" height="5.4" rx="2.7"/>
+        <circle cx="3" cy="17.5" r="2.7"/>
+        <rect x="8.5" y="14.8" width="16" height="5.4" rx="2.7"/>
+      </g>
+    </symbol>
+  </svg>
+
+  <div class="stage">
+    <!-- 以下即参考图红框内全部内容 -->
+    <main class="weather-ui" aria-label="天气界面（今日）">
+
+      <!-- 标签栏 -->
+      <header class="topbar">
+        <nav class="tabs" aria-label="天气栏目">
+          <button class="tab tab--active" type="button" aria-current="page">
+            <i class="bi bi-house-fill" aria-hidden="true"></i><span>今日</span>
+          </button>
+          <button class="tab tab--future" type="button">
+            <i class="bi bi-copy" aria-hidden="true"></i><span>未来</span>
+          </button>
+          <button class="tab tab--trend" type="button">
+            <i class="bi bi-bar-chart-fill" aria-hidden="true"></i><span>趋势</span>
+          </button>
+          <button class="tab tab--air" type="button">
+            <i class="bi bi-leaf" aria-hidden="true"></i><span>空气质量</span>
+          </button>
+          <button class="tab tab--setting" type="button">
+            <i class="bi bi-gear-fill" aria-hidden="true"></i><span>设置</span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- 当前天气 -->
+      <section class="hero" aria-label="当前天气">
+        <div class="hero__surface">
+          <svg class="hero__art" viewBox="0 0 160 130" role="img" aria-label="多云，傍晚有阵雨">
+            <use href="#w-sun-cloud"/>
+          </svg>
+
+          <div class="hero__temp" aria-label="当前气温 17 度">17<span class="degree" aria-hidden="true"></span></div>
+          <span class="hero__pill">多云</span>
+          <p class="hero__meta">体感 15° · 最高 17° · 最低 14°</p>
+
+          <span class="hero__rule" aria-hidden="true"></span>
+          <p class="hero__summary">今天总体舒适，<br>傍晚可能出现零星降雨。</p>
+        </div>
+      </section>
+
+      <!-- 天气提醒 -->
+      <section class="alert" aria-label="今天需要注意">
+        <i class="bi bi-exclamation-triangle-fill icon-grad alert__warn" aria-hidden="true"></i>
+        <h2 class="alert__title">今天需要注意</h2>
+        <span class="alert__count">1 项</span>
+        <i class="bi bi-chevron-right alert__chevron" aria-hidden="true"></i>
+
+        <svg class="alert__rain" viewBox="0 0 44 40" aria-hidden="true">
+          <use href="#w-alert-rain"/>
+        </svg>
+        <p class="alert__text">傍晚可能有雨，预计 17:00 后降水概率上升，外出建议携带雨具。</p>
+      </section>
+
+      <!-- 未来 6 小时 -->
+      <section class="hourly" aria-label="未来 6 小时">
+        <div class="hourly__header">
+          <i class="bi bi-clock hourly__clock" aria-hidden="true"></i>
+          <h2 class="hourly__title">未来 6 小时</h2>
+          <button class="hourly__link" type="button">
+            <span>查看完整预报</span><i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- 折线图与网格线（放在小时内容下方） -->
+        <svg class="hourly__chart" viewBox="0 0 713 196" aria-hidden="true">
+          <g stroke="#e9effa" stroke-width="1">
+            <line x1="125.5" y1="49" x2="125.5" y2="196"/>
+            <line x1="241.5" y1="49" x2="241.5" y2="196"/>
+            <line x1="358" y1="49" x2="358" y2="196"/>
+            <line x1="476.5" y1="49" x2="476.5" y2="196"/>
+            <line x1="592.5" y1="49" x2="592.5" y2="196"/>
+          </g>
+          <path d="M5 156 C14.2 155.6 39.6 153.4 66.25 153 C92.9 152.6 147.8 152.6 182.75 152 C217.7 151.4 264.3 147.4 299.25 148.5 C334.2 149.6 380.8 158.6 415.75 160 C450.7 161.4 497.3 157.6 532.25 159 C567.2 160.4 621.9 166.9 648.75 169 C675.6 171.1 701.7 172.4 711 173 L711 193.5 L5 193.5 Z" fill="url(#chartArea)"/>
+          <path d="M5 156 C14.2 155.6 39.6 153.4 66.25 153 C92.9 152.6 147.8 152.6 182.75 152 C217.7 151.4 264.3 147.4 299.25 148.5 C334.2 149.6 380.8 158.6 415.75 160 C450.7 161.4 497.3 157.6 532.25 159 C567.2 160.4 621.9 166.9 648.75 169 C675.6 171.1 701.7 172.4 711 173" fill="none" stroke="#3d86f6" stroke-width="1.8" stroke-linecap="round"/>
+          <g fill="#2170f2" stroke="#f8fbff" stroke-width="1.1">
+            <circle cx="66.25" cy="153" r="4.7"/>
+            <circle cx="182.75" cy="152" r="4.7"/>
+            <circle cx="299.25" cy="148.5" r="4.7"/>
+            <circle cx="415.75" cy="160" r="4.7"/>
+            <circle cx="532.25" cy="159" r="4.7"/>
+            <circle cx="648.75" cy="169" r="4.7"/>
+          </g>
+        </svg>
+
+        <div class="hours">
+          <div class="hour">
+            <span class="hour__label">现在</span>
+            <span class="hour__icon hour__icon--cloud">
+              <svg viewBox="0 0 44 28" preserveAspectRatio="none" aria-hidden="true"><use href="#w-cloud"/></svg>
+            </span>
+            <span class="hour__temp">17°</span>
+          </div>
+          <div class="hour">
+            <span class="hour__label">15时</span>
+            <span class="hour__icon hour__icon--cloud">
+              <svg viewBox="0 0 44 28" preserveAspectRatio="none" aria-hidden="true"><use href="#w-cloud"/></svg>
+            </span>
+            <span class="hour__temp">16°</span>
+          </div>
+          <div class="hour hour--16">
+            <span class="hour__label">16时</span>
+            <span class="hour__icon hour__icon--rain">
+              <svg viewBox="0 0 44 44" preserveAspectRatio="none" aria-hidden="true"><use href="#w-rain"/></svg>
+            </span>
+            <span class="hour__temp hour__temp--rain hour__temp--s16">16°</span>
+          </div>
+          <div class="hour hour--17">
+            <span class="hour__label">17时</span>
+            <span class="hour__icon hour__icon--rain">
+              <svg viewBox="0 0 44 44" preserveAspectRatio="none" aria-hidden="true"><use href="#w-rain"/></svg>
+            </span>
+            <span class="hour__temp hour__temp--rain">15°</span>
+          </div>
+          <div class="hour hour--18">
+            <span class="hour__label">18时</span>
+            <span class="hour__icon hour__icon--rain">
+              <svg viewBox="0 0 44 44" preserveAspectRatio="none" aria-hidden="true"><use href="#w-rain"/></svg>
+            </span>
+            <span class="hour__temp hour__temp--rain">15°</span>
+          </div>
+          <div class="hour hour--19">
+            <span class="hour__label">19时</span>
+            <span class="hour__icon hour__icon--rain">
+              <svg viewBox="0 0 44 44" preserveAspectRatio="none" aria-hidden="true"><use href="#w-rain"/></svg>
+            </span>
+            <span class="hour__temp hour__temp--rain hour__temp--s19">14°</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 更多详情 -->
+      <section class="details" aria-label="更多详情">
+        <div class="details__header">
+          <svg class="details__icon" viewBox="0 0 26 23" aria-hidden="true"><use href="#u-list"/></svg>
+          <h2 class="details__title">更多详情</h2>
+        </div>
+
+        <div class="details__grid">
+          <div class="detail-tile">
+            <span class="detail-tile__icon">
+              <svg class="tile-svg tile-svg--drop" viewBox="0 0 40 48" aria-hidden="true">
+                <path d="M20 2.2C20 2.2 36.8 20.3 36.8 32.4A16.8 16.8 0 1 1 3.2 32.4C3.2 20.3 20 2.2 20 2.2Z" fill="url(#dropIconGrad)"/>
+                <path d="M13 28.8C11.8 34.4 15.2 39 20.8 39.8" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" opacity="0.95"/>
+              </svg>
+            </span>
+            <div class="detail-tile__body">
+              <h3 class="detail-tile__title">降水预报</h3>
+              <p class="detail-tile__sub">17:00 后有雨，预计 1~3 mm</p>
+            </div>
+            <i class="bi bi-chevron-right detail-tile__chev" aria-hidden="true"></i>
+          </div>
+
+          <div class="detail-tile">
+            <span class="detail-tile__icon">
+              <svg class="tile-svg tile-svg--thermo" viewBox="0 0 30 50" aria-hidden="true">
+                <path d="M9 27.8V10a6 6 0 0 1 12 0v17.8A10.6 10.6 0 1 1 9 27.8Z" fill="none" stroke="url(#thermoGrad)" stroke-width="3.6" stroke-linejoin="round"/>
+                <path d="M15 15v21.5" fill="none" stroke="url(#thermoGrad)" stroke-width="4.4" stroke-linecap="round"/>
+                <circle cx="15" cy="36.5" r="5" fill="url(#thermoGrad)"/>
+              </svg>
+            </span>
+            <div class="detail-tile__body">
+              <h3 class="detail-tile__title">温度变化</h3>
+              <p class="detail-tile__sub detail-tile__sub--t2">最高 17°，最低 14°</p>
+            </div>
+            <i class="bi bi-chevron-right detail-tile__chev" aria-hidden="true"></i>
+          </div>
+
+          <div class="detail-tile">
+            <span class="detail-tile__icon">
+              <svg class="tile-svg tile-svg--wind" viewBox="0 0 42 42" preserveAspectRatio="none" aria-hidden="true">
+                <g fill="none" stroke="url(#windIconGrad)" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 11h21.5c4.6 0 7.4-3 6.5-6.2-.8-2.7-4.4-3.1-6.3-1.2-1.7 1.7-1.3 4.7 1.3 6.1"/>
+                  <path d="M4 21h27.5c4.8 0 7.4-3.1 6.5-6.4-.8-2.7-4.3-3.2-6.2-1.4-1.7 1.6-1.4 4.5 1.2 5.9"/>
+                  <path d="M4 31h20.5c4.5 0 7.2 3 6.4 6.2-.7 2.6-4.2 3.2-6.1 1.4-1.7-1.6-1.4-4.6 1.2-6"/>
+                </g>
+              </svg>
+            </span>
+            <div class="detail-tile__body">
+              <h3 class="detail-tile__title">风力情况</h3>
+              <p class="detail-tile__sub detail-tile__sub--t3">东南风 2级，阵风 4级</p>
+            </div>
+            <i class="bi bi-chevron-right detail-tile__chev" aria-hidden="true"></i>
+          </div>
+
+          <div class="detail-tile">
+            <span class="detail-tile__icon">
+              <i class="bi bi-leaf-fill icon-grad tile-icon tile-icon--air" aria-hidden="true"></i>
+            </span>
+            <div class="detail-tile__body">
+              <h3 class="detail-tile__title">空气质量</h3>
+              <p class="detail-tile__sub detail-tile__sub--t4">优（AQI 32）</p>
+            </div>
+            <i class="bi bi-chevron-right detail-tile__chev" aria-hidden="true"></i>
+          </div>
+        </div>
+      </section>
+
+      <!-- 底部信息 -->
+      <div class="footer-cap" aria-hidden="true"></div>
+      <footer class="footer">
+        <div class="footer__item footer__item--source">
+          <i class="bi bi-info-circle footer__info" aria-hidden="true"></i>
+          <span>数据来源：中国天气网</span>
+        </div>
+        <div class="footer__item footer__item--updated">
+          <span class="footer__dot" aria-hidden="true"></span>
+          <span>更新时间：12月21日 14:20</span>
+        </div>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

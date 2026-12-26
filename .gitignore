@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.devkit/
+*.tsbuildinfo
+npm-debug.log*
+.npm-cache/
+src/ui/generated.ts

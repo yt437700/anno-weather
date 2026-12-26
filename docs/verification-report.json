@@ -1,0 +1,139 @@
+{
+  "generatedAt": "2026-12-26T18:46:39.391Z",
+  "sdkRepo": "/data/projects/annoapp-electron/anno-elec",
+  "sandbox": ".devkit",
+  "total": 26,
+  "failed": 0,
+  "results": [
+    {
+      "name": "主程序启动 + CDP 端口就绪",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "DevKit 运行时加载并初始化插件（plugin.init）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "主页面浮窗已挂载到公告页（position:fixed，唯一一个）",
+      "ok": true,
+      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[125.80908203125,33.968177795410156]}"
+    },
+    {
+      "name": "浮窗展示真实天气数据（温度 + 天气现象）",
+      "ok": true,
+      "detail": "15°基本晴"
+    },
+    {
+      "name": "浮窗 HTML 是轻量结构（图标 + 温度 + 描述）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "未污染公告页样式（body min-width / background 未被负责人 CSS 改写）",
+      "ok": true,
+      "detail": "{\"bodyMinWidth\":\"0px\",\"bodyBackgroundColor\":\"rgba(0, 0, 0, 0)\",\"announcementText\":true,\"bodyTextLength\":92}"
+    },
+    {
+      "name": "已保存主页面浮窗截图",
+      "ok": true,
+      "detail": "docs/screenshots/01-main-page-widget*.png"
+    },
+    {
+      "name": "点击浮窗打开宿主 Modal（遮罩可见、标题正确、面板受视口夹紧后为 736×910）",
+      "ok": true,
+      "detail": "{\"display\":\"flex\",\"title\":\"天气 · 今日\",\"size\":[736,911]}"
+    },
+    {
+      "name": "Modal 内是负责人提供的 HTML（.weather-ui 已渲染、数值已填）",
+      "ok": true,
+      "detail": "hero__temp=15 hero__pill=基本晴"
+    },
+    {
+      "name": "未来 6 小时数据绑定（6 列：标签/温度/图标）",
+      "ok": true,
+      "detail": "{\"labels\":[\"现在\",\"3时\",\"4时\",\"5时\",\"6时\",\"7时\"],\"temps\":[\"15°\",\"15°\",\"14°\",\"14°\",\"14°\",\"13°\"],\"icons\":[\"#wx-hour-partly\",\"#wx-hour-partly\",\"#wx-hour-partly\",\"#wx-hour-partly\",\"#wx-hour-clear\",\"#wx-hour-clear\"]}"
+    },
+    {
+      "name": "更多详情 4 项已绑定真实数据",
+      "ok": true,
+      "detail": "[\"今天无明显降水（0%）\",\"最高 15°，最低 13°\",\"东北风 4级，阵风 6级\",\"优（AQI 44）\"]"
+    },
+    {
+      "name": "主卡结论 / 提醒 / 体感-高低温已绑定",
+      "ok": true,
+      "detail": "{\"summary\":\"天气偏冷， / 降水可能性较小。\",\"meta\":\"体感 11° · 最高 15° · 最低 13°\",\"alertCount\":\"1 项\"}"
+    },
+    {
+      "name": "底部数据来源与更新时间是真实信息（Open-Meteo）",
+      "ok": true,
+      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 02:46\"}"
+    },
+    {
+      "name": "折线图按真实温度重算（path d / 圆点坐标已更新）",
+      "ok": true,
+      "detail": "[\"148.00\",\"153.65\",\"159.29\",\"163.53\",\"167.76\",\"172.00\"]"
+    },
+    {
+      "name": "负责人字体生效（Noto Sans SC / Bootstrap Icons 均 loaded）",
+      "ok": true,
+      "detail": "{\"noto\":true,\"icons\":true,\"status\":\"loaded\"}"
+    },
+    {
+      "name": "SVG 符号解析成功 + 画布在容器内不溢出（小窗口按断点 zoom 缩放）",
+      "ok": true,
+      "detail": "{\"heroSym\":\"#w-sun-cloud\",\"ui\":[749,854],\"zoom\":\"0.94\",\"contentScroll\":[736,736,858,858]}"
+    },
+    {
+      "name": "Bootstrap Icons 字形由本插件字体渲染（::before 字体为 AnnoWeather 命名空间）",
+      "ok": true,
+      "detail": "{\"font\":\"\\\"AnnoWeather Bootstrap Icons\\\"\",\"content\":\"\\\"\\\"\"}"
+    },
+    {
+      "name": "已保存天气详情 Modal 截图",
+      "ok": true,
+      "detail": "docs/screenshots/02-weather-modal*.png"
+    },
+    {
+      "name": "点击宿主关闭按钮可关闭详情 Modal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "再次点击浮窗可重新打开同一个 Modal（不重复创建）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "公告页 reload 后正确重挂浮窗（旧引用清理 + 新会话）",
+      "ok": true,
+      "detail": "15°基本晴"
+    },
+    {
+      "name": "reload 后旧 Modal 外壳不残留（宿主随文档销毁，插件不重建脏状态）",
+      "ok": true,
+      "detail": "modal 外壳数=0"
+    },
+    {
+      "name": "reload 后再次点击浮窗，Modal 内容在新会话重建（含样式注入）",
+      "ok": true,
+      "detail": "{\"temp\":\"15\",\"hasStyle\":true}"
+    },
+    {
+      "name": "退出时插件完成卸载清理（plugin.destroy / 已卸载日志）",
+      "ok": true,
+      "detail": "exitCode=0"
+    },
+    {
+      "name": "主程序在宽限期内正常退出（SIGTERM）",
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"signal\":null}"
+    },
+    {
+      "name": "运行期间没有未处理的插件异常（warn/error 仅允许数据/网络降级）",
+      "ok": true,
+      "detail": "无 warn/error"
+    }
+  ]
+}

@@ -47,6 +47,25 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 
 尚未正式实现或验证的功能，不应视为已经可用。
 
+## 当前实现（第一版 Base）
+
+| 项 | 值 |
+|---|---|
+| 插件 ID / 版本 | `anno-weather` / `0.1.0` |
+| 入口 | `src/main.ts`（编译产物 `dist/main.js`，CommonJS） |
+| 主页面浮窗 | 公告页左上角轻量固定条（图标 + 温度 + 天气现象），点击打开详情 |
+| 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS |
+| 数据来源 | Open-Meteo（预报 + 空气质量）；缓存走 `anno.storage`，日志走 `anno.logger` |
+| 状态处理 | 初始化中 / 加载中 / 成功 / 失败 / 数据暂不可用 / 数据不完整 / 缓存降级 |
+
+文档：
+
+- [`docs/sdk-research.md`](./docs/sdk-research.md) — SDK 源码研究结论与实际使用的 API 清单
+- [`docs/class-rain-notes.md`](./docs/class-rain-notes.md) — class-rain 浮窗实现参考结论
+- [`docs/architecture.md`](./docs/architecture.md) — 模块结构、数据流、浮窗↔Modal 连接、生命周期
+- [`docs/weather-data-contract.md`](./docs/weather-data-contract.md) — 天气数据公共契约
+- [`docs/verification.md`](./docs/verification.md) — 测试与真实运行验证记录（含截图）
+
 ## Development
 
 本项目基于 Anno Plugin SDK 开发。
@@ -65,6 +84,15 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 不要绕过 SDK 权限边界直接操作宿主运行环境。
 
 具体构建和运行方式以仓库内的开发配置及文档为准。
+
+```bash
+npm install        # 只装 typescript（devDependency）
+npm run build      # ui/ → src/ui/generated.ts + tsc → dist/
+npm test           # 单元测试
+npm run verify:devkit   # 真实 Electron（DevKit 沙箱）验证 + 截图
+```
+
+开发约束与部署方式见 [`AGENTS.md`](./AGENTS.md)。
 
 ## Contributing
 

@@ -1,0 +1,15 @@
+{
+  "name": "anno-weather",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Anno 天气插件（第一版 Base）",
+  "scripts": {
+    "build:ui": "node scripts/build-ui-assets.js",
+    "build": "node scripts/build-ui-assets.js && tsc -p tsconfig.json",
+    "test": "node tests/weather-core.test.js && node tests/weather-plugin.test.js",
+    "verify:devkit": "node scripts/devkit-e2e.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
