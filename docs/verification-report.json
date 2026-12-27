@@ -1,10 +1,36 @@
 {
-  "generatedAt": "2026-12-27T06:23:51.343Z",
+  "generatedAt": "2026-12-27T06:49:12.483Z",
   "sdkRepo": "/data/projects/annoapp-electron/anno-elec",
   "sandbox": ".devkit",
-  "total": 26,
+  "artifact": {
+    "dir": "workspace/plugins/anno-weather",
+    "loadedEntry": "anno-weather/main.js",
+    "files": 11,
+    "mainSha256": "701b2b3c56a8f00d2b080cc91f56cee4cc1abeff072824f3dda35ba72d0a1843"
+  },
+  "total": 31,
   "failed": 0,
   "results": [
+    {
+      "name": "插件构建成功（tsc → 独立产物目录）",
+      "ok": true,
+      "detail": "workspace/plugins/anno-weather"
+    },
+    {
+      "name": "源码工程无 JS 业务源码 / 无工程内构建产物（src/*.js、dist/、.devkit/）",
+      "ok": true,
+      "detail": "{\"srcJs\":[],\"dist\":false,\"devkit\":false}"
+    },
+    {
+      "name": "产物目录在源码工程之外（独立产物目录，DevKit 加载目录）",
+      "ok": true,
+      "detail": "workspace/plugins/anno-weather"
+    },
+    {
+      "name": "编译产物完整（入口 main.js + 全部模块；无 .ts 源码）",
+      "ok": true,
+      "detail": "{\"files\":[\"main.js\",\"ui/generated.js\",\"ui/icons.js\",\"ui/modal.js\",\"ui/view.js\",\"ui/widget.js\",\"weather/analysis.js\",\"weather/client.js\",\"weather/codes.js\",\"weather/service.js\",\"weather/types.js\"],\"missing\":[]}"
+    },
     {
       "name": "主程序启动 + CDP 端口就绪",
       "ok": true,
@@ -14,6 +40,11 @@
       "name": "DevKit 运行时加载并初始化插件（plugin.init）",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "DevKit 实际加载的是独立产物目录的新编译产物（modulePath=anno-weather/main.js，构建后初始化）",
+      "ok": true,
+      "detail": "{\"modulePath\":\"anno-weather/main.js\",\"initializedAt\":\"2026-12-27T06:48:57.171Z\",\"artifactDir\":\"workspace/plugins/anno-weather\"}"
     },
     {
       "name": "主页面浮窗已挂载到公告页（position:fixed，唯一一个）",
@@ -68,7 +99,7 @@
     {
       "name": "底部数据来源与更新时间是真实信息（Open-Meteo，实时态不带“缓存”）",
       "ok": true,
-      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 14:23\"}"
+      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 14:48\"}"
     },
     {
       "name": "折线图按真实温度重算（path d / 圆点坐标已更新）",
@@ -118,7 +149,7 @@
     {
       "name": "reload 后再次点击浮窗，Modal 内容在新会话重建（含样式注入）",
       "ok": true,
-      "detail": "{\"temp\":\"17\",\"hasStyle\":true}"
+      "detail": "{\"temp\":\"15\",\"hasStyle\":true}"
     },
     {
       "name": "退出时插件完成卸载清理（plugin.destroy / 已卸载日志）",

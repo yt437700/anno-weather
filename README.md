@@ -52,7 +52,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 | 项 | 值 |
 |---|---|
 | 插件 ID / 版本 | `anno-weather` / `0.1.0` |
-| 入口 | `workspace/anno-weather/src/main.ts`（编译产物 `dist/main.js` → 部署到 `workspace/plugins/anno-weather/`） |
+| 入口 | `workspace/anno-weather/src/main.ts`（tsc 编译产物 → 独立产物目录 `workspace/plugins/anno-weather/main.js`，DevKit 直接加载） |
 | 主页面浮窗 | 公告页左上角轻量固定条（图标 + 温度 + 天气现象），点击打开详情 |
 | 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS |
 | 数据来源 | Open-Meteo（预报 + 空气质量）；缓存走 `anno.storage`，日志走 `anno.logger` |
@@ -60,8 +60,9 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 
 目录：
 
-- `workspace/anno-weather/` — 插件 TypeScript 工程（`src/`、`ui/`、`tests/`、`scripts/`）
-- `workspace/plugins/anno-weather/` — 部署产物（DevKit 加载的插件目录）
+- `workspace/anno-weather/` — 插件 TypeScript 工程（`src/`、`ui/`、`tests/`、`scripts/`，**唯一源码位置**）
+- `workspace/plugins/anno-weather/` — 编译产物目录（DevKit 实际加载；`npm run build` 生成，不进 Git）
+- `.devkit/` — `verify:devkit` 的隔离沙箱（运行时副本 / 日志 / report，不进 Git）
 - `README (1).md` / `agents.md` / `scripts/` / `data/` / `workspace/` — 工作区内的 DevKit 开发包（只读参考）
 
 文档：
@@ -70,6 +71,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - [`docs/sdk-research.md`](./docs/sdk-research.md) — SDK 源码研究结论
 - [`docs/class-rain-notes.md`](./docs/class-rain-notes.md) — class-rain 浮窗实现参考结论
 - [`docs/architecture.md`](./docs/architecture.md) — 模块结构、数据流、浮窗↔Modal 连接、生命周期
+- [`docs/dev-workflow.md`](./docs/dev-workflow.md) — TypeScript 源码规范、独立编译产物、DevKit 加载链路与文档修正
 - [`docs/weather-data-contract.md`](./docs/weather-data-contract.md) — 天气数据公共契约
 - [`docs/verification.md`](./docs/verification.md) — 测试与真实运行验证记录（含截图）
 - [`docs/deliverables.md`](./docs/deliverables.md) — 交付物与文件清单
@@ -93,12 +95,24 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 
 具体构建和运行方式以仓库内的开发配置及文档为准。
 
+开发编译链路（**业务源码一律 TypeScript；不在源码目录生成 JS；产物输出到独立的 DevKit 加载目录**）：
+
+```text
+workspace/anno-weather/src/**/*.ts
+        ↓ tsc（outDir = 独立产物目录，noEmitOnError）
+workspace/plugins/anno-weather/        ← DevKit 实际加载（main.js + weather/*.js + ui/*.js）
+        ↓
+Anno DevKit 运行时扫描 `<externalPluginsDir>/<插件ID>/main.js` 并 require 加载
+```
+
 ```bash
 cd workspace/anno-weather
 npm install        # 只装 typescript（devDependency）
-npm run build      # ui/ → src/ui/generated.ts + tsc → dist/
-npm test           # 单元测试
-npm run verify:devkit   # 真实 Electron（DevKit 目录 + SDK 当前运行时）验证 + 截图
+npm run typecheck  # tsc --noEmit
+npm run build      # ui/ → src/ui/generated.ts → tsc → workspace/plugins/anno-weather/
+npm test           # 单元测试（pretest 自动构建）
+npm run test:build-guard   # 编译失败时不会留下旧产物
+npm run verify:devkit      # 先构建 → 真实 Electron（DevKit 目录 + SDK 当前运行时）验证 + 截图
 ```
 
 开发约束与部署方式见 [`AGENTS.md`](./AGENTS.md)。

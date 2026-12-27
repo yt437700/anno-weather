@@ -12,14 +12,20 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { createFakeAnno, mockHttps, waitFor, flutter } = require("./helpers/fake-anno.js");
 
-const DIST_DIR = path.resolve(__dirname, "..", "dist");
+/**
+ * 被测对象是 tsc 编译产物（CommonJS），位于 DevKit 加载目录（独立产物目录，不在源码工程内）：
+ *   workspace/plugins/anno-weather/  （可用 ANNO_WEATHER_PLUGIN_DIR 覆盖）
+ */
+const ARTIFACT_DIR = process.env.ANNO_WEATHER_PLUGIN_DIR
+  ? path.resolve(process.env.ANNO_WEATHER_PLUGIN_DIR)
+  : path.resolve(__dirname, "..", "..", "plugins", "anno-weather");
 
 /** 每次取一个干净的模块实例（清 require 缓存，等价于宿主重新加载一次插件） */
 function loadPlugin() {
   for (const key of Object.keys(require.cache)) {
-    if (key.startsWith(DIST_DIR)) delete require.cache[key];
+    if (key.startsWith(ARTIFACT_DIR)) delete require.cache[key];
   }
-  const moduleExports = require(path.join(DIST_DIR, "main.js"));
+  const moduleExports = require(path.join(ARTIFACT_DIR, "main.js"));
   return moduleExports.default;
 }
 
@@ -210,7 +216,7 @@ test("数据状态变化会热更新已打开的 Modal（不重建内容）", as
     return { status: 200, body: JSON.stringify(payload) };
   });
   const plugin = loadPlugin();
-  const mainModule = require(path.join(DIST_DIR, "main.js"));
+  const mainModule = require(path.join(ARTIFACT_DIR, "main.js"));
   try {
     await plugin.initialize(env.anno);
     env.makeReady();

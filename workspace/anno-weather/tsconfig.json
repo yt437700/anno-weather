@@ -11,8 +11,9 @@
     "forceConsistentCasingInFileNames": true,
     "declaration": false,
     "sourceMap": false,
+    "noEmitOnError": true,
     "rootDir": "src",
-    "outDir": "dist",
+    "outDir": "../../workspace/plugins/anno-weather",
     "baseUrl": ".",
     "paths": {
       "@anno/plugin-sdk": ["sdk/index.d.ts"]

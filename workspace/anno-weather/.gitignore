@@ -1,5 +1,7 @@
 node_modules/
+*.tsbuildinfo
+# 构建期生成的 TypeScript 中间模块（ui/ → src/ui/generated.ts；npm run build 重新生成）
+src/ui/generated.ts
+# 旧流程遗留的工程内产物目录（产物已移到 ../../workspace/plugins/anno-weather/；保留忽略防误提交）
 dist/
 .devkit/
-src/ui/generated.ts
-*.tsbuildinfo

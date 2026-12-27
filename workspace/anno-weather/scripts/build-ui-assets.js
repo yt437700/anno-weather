@@ -15,8 +15,10 @@
  *         外面包一层 `<div class="anno-weather-ui">`。
  *   - 抽取后的 HTML/CSS 原样保留负责人的类名、结构与样式，运行期数据绑定只改文字与图形引用。
  *
- * 产物 src/ui/generated.ts 是生成文件（不要手改，不进版本库？—— 见 .gitignore 说明：
- * 这里**提交**生成文件，保证没有 Node 开发环境也能直接 tsc；改 ui/ 后重新执行本脚本）。
+ * 产物 src/ui/generated.ts 是**构建期生成的 TypeScript 中间模块**（不是编译产物、不是 JS）：
+ *   - 不要手改；`.gitignore` 已忽略，不进版本库；
+ *   - `npm run build`（scripts/build-plugin.js）每次都会先重新生成它，再交给 tsc 编译；
+ *   - 改负责人 ui/ 后重新 `npm run build` 即可。
  */
 
 "use strict";

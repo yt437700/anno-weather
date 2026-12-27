@@ -6,24 +6,31 @@
 /data/projects/anno-weather/
 ├── README.md / LICENSE / AGENTS.md / CONTRIBUTING.md   项目说明与开发约定
 ├── docs/                                                研究、架构、契约、验证、截图
+├── .devkit/                                             verify:devkit 沙箱（运行时副本/log/report；gitignore）
 ├── README (1).md / agents.md / scripts/ / data/ / workspace/   工作区内的 DevKit 开发包（只读参考；
 │                                                        workspace/ 与 data/ 是 DevKit 允许的插件/数据目录）
 └── workspace/
     ├── README.md                     DevKit 自带说明（未改）
     ├── plugins/
     │   ├── README.md                 DevKit 自带说明（未改）
-    │   └── anno-weather/             ← 部署产物（DevKit 实际加载的插件目录）
+    │   └── anno-weather/             ← 编译产物目录（DevKit 实际加载；npm run build 生成，不进 Git）
     │       ├── main.js
     │       ├── weather/*.js
     │       └── ui/*.js
     └── anno-weather/                 ← 插件 TypeScript 工程（源码/构建/测试）
         ├── package.json / tsconfig.json / sdk/index.d.ts
         ├── ui/                       项目负责人提供的正式 UI（原样保存，未改动）
-        ├── src/                      插件源码
+        ├── src/                      插件源码（一律 TypeScript；无 .js、无 dist/）
+        ├── scripts/build-plugin.js    构建：清空产物目录 → ui 资源 → tsc → 产物完整性校验
         ├── scripts/build-ui-assets.js  ui/ → src/ui/generated.ts
         ├── scripts/devkit-e2e.js       真实 Electron 验证 + 截图
+        ├── scripts/build-guard-test.js 编译失败不误加载旧版本的守卫测试
         └── tests/                    单元测试
 ```
+
+构建链路：`src/**/*.ts` → `tsc`（`outDir: ../../workspace/plugins/anno-weather`，独立产物目录）→
+DevKit 扫描 `<externalPluginsDir>/<插件ID>/main.js` 并 `require()` 加载。原程序没有插件 manifest，
+负责人 `ui/` 静态资源在构建期内联进 `ui/generated.js`。详见 [`dev-workflow.md`](./dev-workflow.md)。
 
 ## 2. 模块结构（`workspace/anno-weather/src`）
 
@@ -43,7 +50,7 @@ src/
     ├── icons.ts         扩展天气 SVG 符号（沿用负责人图形语言）+ 浮窗小图标
     ├── widget.ts        主页面浮窗：挂载 / 更新 / 卸载（DOM 句柄）
     ├── modal.ts         天气详情 Modal：宿主 Modal + 负责人 HTML/CSS + 数据绑定
-    └── generated.ts     （构建产物，gitignore）负责人 HTML/CSS 的作用域化 + 字体内联版本
+    └── generated.ts     （构建期生成的 TS 中间模块，gitignore；不是 JS 产物）负责人 HTML/CSS 的作用域化 + 字体内联版本
 ```
 
 依赖方向单向：`main → ui → view → weather/(analysis|types|codes)`；`weather/*` 不依赖 `ui/*`；

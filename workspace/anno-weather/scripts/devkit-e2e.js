@@ -3,9 +3,11 @@
  * Weather Plugin 真实运行验证（真实 Electron + 真实公告页 + 纯 JS X server）
  * ---------------------------------------------------------------------------
  * 本脚本回答的是「在 DevKit 环境里到底能不能跑起来」：
+ *   0. 先执行 scripts/build-plugin.js（tsc → 独立产物目录 <kit>/workspace/plugins/anno-weather/）；
+ *      构建失败立即退出，绝不使用旧产物继续验证；
  *   1. 用当前 SDK 仓库构建出的运行时（dist/main.js）搭一个隔离的 DevKit 沙箱：
  *      plugin-config.json（dev + externalPlugins）、devkit-config.json（独立 data 与
- *      plugins 目录）、workspace/plugins/anno-weather/*（本插件构建产物）；
+ *      plugins 目录指向 <kit>/workspace/plugins —— 也就是 DevKit 实际加载的产物目录）；
  *   2. 起纯 JS X server（node_modules/x11），启动真实 Electron 主程序；
  *   3. 通过短连接 CDP 观察真实 DOM：浮窗挂载 → 真实鼠标点击 → 详情 Modal 打开 →
  *      负责人 HTML 真的渲染出来（字体 / SVG / 数据）→ 关闭 → 再次打开 → 页面 reload
@@ -28,7 +30,8 @@ const fs = require("fs");
 const path = require("path");
 const net = require("net");
 const http = require("http");
-const { spawn } = require("child_process");
+const crypto = require("crypto");
+const { spawn, spawnSync } = require("child_process");
 const { createRequire } = require("node:module");
 
 /** 插件工程根：workspace/anno-weather */
@@ -40,17 +43,22 @@ const SDK_MAIN_JS = path.join(SDK_REPO, "dist", "main.js");
 const SDK_NODE_MODULES = path.join(SDK_REPO, "node_modules");
 const ELECTRON_BIN = path.join(SDK_NODE_MODULES, "electron", "dist", "electron");
 
-/** 隔离沙箱（运行时副本 / 产物 / 报告；gitignore） */
-const SANDBOX = path.join(ROOT, ".devkit");
+/**
+ * 隔离沙箱（运行时副本 / 报告；gitignore）。
+ * 放在工作区根（DevKit 根）而不是插件源码工程里，避免源码目录出现构建/运行临时文件。
+ */
+const PLUGIN_ID = "anno-weather";
+const SANDBOX = path.join(REPO_ROOT, ".devkit");
 const RUNTIME_DIR = path.join(SANDBOX, "dist");
 const ARTIFACTS_DIR = path.join(SANDBOX, "artifacts");
 const DEVKIT_CONFIG_PATH = path.join(SANDBOX, "devkit-config.json");
 /** DevKit 的真实数据目录与插件工作区（工作区根下） */
 const DATA_DIR = path.join(REPO_ROOT, "data");
 const PLUGINS_DIR = path.join(REPO_ROOT, "workspace", "plugins");
+/** 本插件的独立产物目录 = DevKit 实际加载的插件目录（scripts/build-plugin.js 的输出） */
+const ARTIFACT_DIR = path.join(PLUGINS_DIR, PLUGIN_ID);
 /** 验证截图（工作区根 docs/screenshots） */
 const SCREENSHOT_DIR = path.join(REPO_ROOT, "docs", "screenshots");
-const PLUGIN_ID = "anno-weather";
 const CDP_PORT = Number(process.env.ANNO_WEATHER_E2E_CDP_PORT || 9455);
 const X_DISPLAY = ":99";
 const X_WIDTH = 2200;
@@ -87,14 +95,25 @@ function readText(file) {
   }
 }
 
-function copyTree(from, to) {
-  fs.mkdirSync(to, { recursive: true });
-  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-    const src = path.join(from, entry.name);
-    const dst = path.join(to, entry.name);
-    if (entry.isDirectory()) copyTree(src, dst);
-    else fs.copyFileSync(src, dst);
+/** 只读 offset 之后的新内容（app.log 追加写；历史运行的事件不能当作本次结果） */
+function readTextSince(file, offset) {
+  try {
+    const buffer = fs.readFileSync(file);
+    return buffer.subarray(Math.min(offset, buffer.length)).toString("utf8");
+  } catch {
+    return "";
   }
+}
+
+function listFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFiles(abs));
+    else out.push(abs);
+  }
+  return out;
 }
 
 async function waitUntil(fn, timeoutMs, label) {
@@ -221,10 +240,12 @@ function prepareSandbox() {
     ) + "\n",
   );
 
-  // 4) 部署本插件构建产物：<plugins>/<插件ID>/（main.js + 同目录依赖模块 weather/、ui/）
-  const target = path.join(PLUGINS_DIR, PLUGIN_ID);
-  fs.rmSync(target, { recursive: true, force: true });
-  copyTree(path.join(ROOT, "dist"), target);
+  // 4) 本插件的编译产物由 scripts/build-plugin.js 直接输出到 DevKit 加载目录：
+  //    <plugins>/<插件ID>/{main.js, weather/*.js, ui/*.js}
+  //    这里只校验它存在（不复制、不修改），保证 DevKit 加载的就是刚刚编译的产物。
+  if (!fs.existsSync(path.join(ARTIFACT_DIR, "main.js"))) {
+    throw new Error("缺少插件编译产物：" + path.join(ARTIFACT_DIR, "main.js") + "（先 npm run build）");
+  }
 
   // 4.1) 清掉本插件的存储（anno.storage 落盘文件），让本次验证从冷启动开始（避免旧缓存干扰）
   try {
@@ -474,16 +495,71 @@ async function cdpScreenshot(file, clip) {
 async function main() {
   if (!fs.existsSync(SDK_MAIN_JS)) fatal(2, "找不到 SDK 运行时：" + SDK_MAIN_JS);
   if (!fs.existsSync(ELECTRON_BIN)) fatal(2, "找不到 Electron 可执行文件：" + ELECTRON_BIN);
-  if (!fs.existsSync(path.join(ROOT, "dist", "main.js"))) {
-    fatal(2, "缺少插件构建产物 dist/main.js，请先 npm run build");
-  }
   log(`SDK 仓库：${SDK_REPO}`);
-  log(`插件产物：${path.join(ROOT, "dist")}`);
+
+  // 0) 先构建（tsc → 独立产物目录）。构建失败立即退出：绝不使用旧产物继续验证。
+  log("构建插件（scripts/build-plugin.js → 独立产物目录）…");
+  const build = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-plugin.js")], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  if (build.stdout) process.stdout.write(build.stdout);
+  if (build.stderr) process.stderr.write(build.stderr);
+  if (build.error) fatal(2, "无法启动构建脚本：" + build.error.message);
+  if (build.status !== 0) {
+    fatal(2, "插件构建失败（exit=" + build.status + "）：已停止验证，不会加载旧产物");
+  }
+  const buildFinishedAt = Date.now();
+  record("插件构建成功（tsc → 独立产物目录）", true, path.relative(REPO_ROOT, ARTIFACT_DIR));
+
+  // 0.1) 源码语言 / 产物隔离检查
+  const srcDir = path.join(ROOT, "src");
+  const strayJs = listFiles(srcDir).filter((file) => file.endsWith(".js"));
+  const legacyDist = fs.existsSync(path.join(ROOT, "dist"));
+  const legacySandbox = fs.existsSync(path.join(ROOT, ".devkit"));
+  record(
+    "源码工程无 JS 业务源码 / 无工程内构建产物（src/*.js、dist/、.devkit/）",
+    strayJs.length === 0 && !legacyDist && !legacySandbox,
+    JSON.stringify({
+      srcJs: strayJs.map((file) => path.relative(ROOT, file)),
+      dist: legacyDist,
+      devkit: legacySandbox,
+    }),
+  );
+  const artifactRel = path.relative(ROOT, ARTIFACT_DIR);
+  record(
+    "产物目录在源码工程之外（独立产物目录，DevKit 加载目录）",
+    artifactRel.startsWith("..") || path.isAbsolute(artifactRel),
+    path.relative(REPO_ROOT, ARTIFACT_DIR),
+  );
+
+  // 0.2) 产物完整性：入口 + 每个业务 .ts 对应的 .js + 内联静态资源
+  const expectedModules = listFiles(srcDir)
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
+    .map((file) => path.relative(srcDir, file).replace(/\.ts$/, ".js"));
+  const missingModules = expectedModules.filter(
+    (rel) => !fs.existsSync(path.join(ARTIFACT_DIR, rel)),
+  );
+  const artifactFiles = listFiles(ARTIFACT_DIR);
+  const mainJsPath = path.join(ARTIFACT_DIR, "main.js");
+  const mainSha256 = crypto.createHash("sha256").update(fs.readFileSync(mainJsPath)).digest("hex");
+  record(
+    "编译产物完整（入口 main.js + 全部模块；无 .ts 源码）",
+    missingModules.length === 0 && artifactFiles.every((file) => !file.endsWith(".ts")),
+    JSON.stringify({
+      files: artifactFiles.map((file) => path.relative(ARTIFACT_DIR, file)),
+      missing: missingModules,
+    }),
+  );
+  log(`插件产物：${path.relative(REPO_ROOT, ARTIFACT_DIR)}（main.js sha256=${mainSha256.slice(0, 12)}…）`);
 
   const display = await startDisplay();
   log(`纯 JS X server 就绪 DISPLAY=${X_DISPLAY} ${X_WIDTH}x${X_HEIGHT}`);
   const { logFile } = prepareSandbox();
-  log("隔离 DevKit 沙箱已准备：" + path.relative(ROOT, SANDBOX));
+  log("隔离 DevKit 沙箱已准备：" + path.relative(REPO_ROOT, SANDBOX));
+  // 只认本次启动之后新写入的日志（app.log 是追加写的，上一次运行的事件不算）
+  const logOffset = fs.existsSync(logFile) ? fs.statSync(logFile).size : 0;
+  const readRunLog = () => readTextSince(logFile, logOffset);
 
   const app = startElectron(display.display);
   let fatalError = null;
@@ -493,11 +569,36 @@ async function main() {
 
     // 插件加载 / 初始化（主程序日志）
     await waitUntil(
-      () => /"event":"plugin\.init".*"pluginId":"anno-weather"/.test(readText(logFile)),
+      () => /"event":"plugin\.init".*"pluginId":"anno-weather"/.test(readRunLog()),
       90000,
       "anno-weather plugin.init",
     );
     record("DevKit 运行时加载并初始化插件（plugin.init）", true);
+
+    // 确认 DevKit 实际加载的是本次构建产物目录里的入口（宿主日志 modulePath = <id>/main.js，
+    // 且初始化发生在本次构建之后）
+    const initLine = readRunLog()
+      .split("\n")
+      .map((line) => {
+        try {
+          return JSON.parse(line);
+        } catch {
+          return null;
+        }
+      })
+      .filter((item) => item && item.event === "plugin.init" && item.pluginId === PLUGIN_ID)
+      .pop();
+    record(
+      "DevKit 实际加载的是独立产物目录的新编译产物（modulePath=anno-weather/main.js，构建后初始化）",
+      !!initLine &&
+        initLine.modulePath === PLUGIN_ID + "/main.js" &&
+        Date.parse(initLine.timestamp) >= buildFinishedAt,
+      JSON.stringify({
+        modulePath: initLine && initLine.modulePath,
+        initializedAt: initLine && initLine.timestamp,
+        artifactDir: path.relative(REPO_ROOT, ARTIFACT_DIR),
+      }),
+    );
 
     // 等浮窗挂载到真实公告页（就绪事件 + readyState.mountAllowed）
     const widgetInfo = await waitUntil(
@@ -865,7 +966,7 @@ async function main() {
     // 退出并检查卸载清理
     const exitInfo = await app.terminate();
     await sleep(500);
-    const logText = readText(logFile);
+    const logText = readRunLog();
     record(
       "退出时插件完成卸载清理（plugin.destroy / 已卸载日志）",
       /"event":"plugin\.destroy".*"pluginId":"anno-weather"/.test(logText) ||
@@ -903,14 +1004,22 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     sdkRepo: SDK_REPO,
-    sandbox: path.relative(ROOT, SANDBOX),
+    sandbox: path.relative(REPO_ROOT, SANDBOX),
+    artifact: {
+      dir: path.relative(REPO_ROOT, ARTIFACT_DIR),
+      loadedEntry: PLUGIN_ID + "/main.js",
+      files: artifactFiles.length,
+      mainSha256,
+    },
     total: results.length,
     failed,
     results,
   };
-  fs.writeFileSync(path.join(ARTIFACTS_DIR, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  const reportJson = JSON.stringify(report, null, 2) + "\n";
+  fs.writeFileSync(path.join(ARTIFACTS_DIR, "report.json"), reportJson);
+  fs.writeFileSync(path.join(REPO_ROOT, "docs", "verification-report.json"), reportJson);
   log(`\n结果：${results.length - failed} 通过，${failed} 失败`);
-  log("日志：" + path.relative(ROOT, path.join(DATA_DIR, "logs", "app.log")));
+  log("日志：" + path.relative(REPO_ROOT, path.join(DATA_DIR, "logs", "app.log")));
   log("截图：docs/screenshots/");
   if (fatalError || failed > 0) process.exit(1);
   process.exit(0);

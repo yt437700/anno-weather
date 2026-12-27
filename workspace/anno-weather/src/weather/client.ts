@@ -259,15 +259,41 @@ export function parseAirQuality(payload: unknown): AirQuality | null {
 // 网络（node:https）
 // ---------------------------------------------------------------------------
 
+/**
+ * node:https 的最小结构类型（插件工程不装 @types/node，只声明本文件实际用到的成员）。
+ * 用具体成员类型而不是 any，保持 strict 类型检查有效。
+ */
+interface HttpsResponseLike {
+  statusCode?: number;
+  on(
+    event: "data",
+    cb: (chunk: { length?: number; toString?: (enc?: string) => string }) => void,
+  ): void;
+  on(event: "end", cb: () => void): void;
+  on(event: "error", cb: (error: unknown) => void): void;
+  on(event: "aborted", cb: () => void): void;
+  destroy?(): void;
+}
+
+interface HttpsRequestLike {
+  on(event: "error", cb: (error: unknown) => void): void;
+  destroy(): void;
+  end(): void;
+}
+
+interface HttpsModuleLike {
+  get(
+    url: string,
+    options: Record<string, unknown>,
+    cb: (response: HttpsResponseLike) => void,
+  ): HttpsRequestLike;
+}
+
 /** 默认实现：Node 内置 https，带超时、响应体上限与 JSON 解析错误归一 */
 export const defaultHttpJson: HttpJson = (url, timeoutMs = REQUEST_TIMEOUT_MS) =>
   new Promise<JsonResult>((resolve) => {
     let settled = false;
-    let request: {
-      on(event: string, cb: (...args: any[]) => void): void;
-      destroy(): void;
-      end(): void;
-    } | null = null;
+    let request: HttpsRequestLike | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const finish = (result: JsonResult): void => {
@@ -287,17 +313,7 @@ export const defaultHttpJson: HttpJson = (url, timeoutMs = REQUEST_TIMEOUT_MS) =
 
     try {
       // 插件工程不安装 @types/node，这里只声明用到的极小面。
-      const https = require("node:https") as {
-        get(
-          url: string,
-          options: Record<string, unknown>,
-          cb: (response: any) => void,
-        ): {
-          on(event: string, cb: (...args: any[]) => void): void;
-          destroy(): void;
-          end(): void;
-        };
-      };
+      const https = require("node:https") as HttpsModuleLike;
 
       timer = setTimeout(() => {
         finish({ ok: false, reason: `请求超时（${timeoutMs}ms）` });

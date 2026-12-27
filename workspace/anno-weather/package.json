@@ -5,8 +5,11 @@
   "description": "Anno 天气插件（第一版 Base）",
   "scripts": {
     "build:ui": "node scripts/build-ui-assets.js",
-    "build": "node scripts/build-ui-assets.js && tsc -p tsconfig.json",
+    "build": "node scripts/build-plugin.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "node scripts/build-plugin.js",
     "test": "node tests/weather-core.test.js && node tests/weather-plugin.test.js",
+    "test:build-guard": "node scripts/build-guard-test.js",
     "verify:devkit": "node scripts/devkit-e2e.js"
   },
   "devDependencies": {

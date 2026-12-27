@@ -1,11 +1,22 @@
 /**
  * 天气核心逻辑的单元测试（纯函数 + 注入的 HTTP mock，不需要 Electron）。
- * 运行：node tests/weather-core.test.mjs
+ * 运行：npm test（会先构建到独立产物目录：<kit>/workspace/plugins/anno-weather/）
  */
 
 "use strict";
 
 const assert = require("node:assert/strict");
+const path = require("node:path");
+
+/**
+ * 测试针对的是 tsc 编译产物（CommonJS），产物在 DevKit 加载目录，不在源码工程内：
+ *   workspace/plugins/anno-weather/  （可用 ANNO_WEATHER_PLUGIN_DIR 覆盖）
+ */
+const ARTIFACT_DIR = process.env.ANNO_WEATHER_PLUGIN_DIR
+  ? path.resolve(process.env.ANNO_WEATHER_PLUGIN_DIR)
+  : path.resolve(__dirname, "..", "..", "plugins", "anno-weather");
+const artifactModule = (relative) => require(path.join(ARTIFACT_DIR, relative));
+
 const {
   weatherCodeText,
   weatherIconKind,
@@ -13,7 +24,7 @@ const {
   windDirectionText,
   computeChinaAqi,
   aqiCategory,
-} = require("../dist/weather/codes.js");
+} = artifactModule("weather/codes.js");
 const {
   buildForecastUrl,
   buildAirQualityUrl,
@@ -21,9 +32,9 @@ const {
   parseAirQuality,
   fetchWeather,
   DEFAULT_LOCATION,
-} = require("../dist/weather/client.js");
-const { analyzeWeather } = require("../dist/weather/analysis.js");
-const { buildWeatherView } = require("../dist/ui/view.js");
+} = artifactModule("weather/client.js");
+const { analyzeWeather } = artifactModule("weather/analysis.js");
+const { buildWeatherView } = artifactModule("ui/view.js");
 
 const tests = [];
 function test(name, fn) {
