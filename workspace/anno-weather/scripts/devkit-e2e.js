@@ -31,19 +31,25 @@ const http = require("http");
 const { spawn } = require("child_process");
 const { createRequire } = require("node:module");
 
+/** 插件工程根：workspace/anno-weather */
 const ROOT = path.resolve(__dirname, "..");
+/** Weather Plugin 工作区根（同时也是 DevKit 根：data/、workspace/plugins/、scripts/ 都在这） */
+const REPO_ROOT = path.resolve(ROOT, "..", "..");
 const SDK_REPO = process.env.ANNO_SDK_REPO || "/data/projects/annoapp-electron/anno-elec";
 const SDK_MAIN_JS = path.join(SDK_REPO, "dist", "main.js");
 const SDK_NODE_MODULES = path.join(SDK_REPO, "node_modules");
 const ELECTRON_BIN = path.join(SDK_NODE_MODULES, "electron", "dist", "electron");
 
+/** 隔离沙箱（运行时副本 / 产物 / 报告；gitignore） */
 const SANDBOX = path.join(ROOT, ".devkit");
 const RUNTIME_DIR = path.join(SANDBOX, "dist");
-const DATA_DIR = path.join(SANDBOX, "data");
-const PLUGINS_DIR = path.join(SANDBOX, "plugins");
 const ARTIFACTS_DIR = path.join(SANDBOX, "artifacts");
-const SCREENSHOT_DIR = path.join(ROOT, "docs", "screenshots");
 const DEVKIT_CONFIG_PATH = path.join(SANDBOX, "devkit-config.json");
+/** DevKit 的真实数据目录与插件工作区（工作区根下） */
+const DATA_DIR = path.join(REPO_ROOT, "data");
+const PLUGINS_DIR = path.join(REPO_ROOT, "workspace", "plugins");
+/** 验证截图（工作区根 docs/screenshots） */
+const SCREENSHOT_DIR = path.join(REPO_ROOT, "docs", "screenshots");
 const PLUGIN_ID = "anno-weather";
 const CDP_PORT = Number(process.env.ANNO_WEATHER_E2E_CDP_PORT || 9455);
 const X_DISPLAY = ":99";
@@ -151,10 +157,10 @@ async function startDisplay() {
 function prepareSandbox() {
   fs.rmSync(SANDBOX, { recursive: true, force: true });
   ensureDir(RUNTIME_DIR);
-  ensureDir(DATA_DIR);
-  ensureDir(PLUGINS_DIR);
   ensureDir(ARTIFACTS_DIR);
   ensureDir(SCREENSHOT_DIR);
+  ensureDir(DATA_DIR);
+  ensureDir(PLUGINS_DIR);
 
   // 0) 运行时的第三方依赖（x11 被主程序直接 require）：用符号链接指向 SDK 的 node_modules
   //    （只读使用，不复制、不修改 SDK 仓库）
@@ -195,7 +201,9 @@ function prepareSandbox() {
     ) + "\n",
   );
 
-  // 3) devkit-config.json：把数据目录与外部插件目录指到沙箱（绝对路径）
+  // 3) devkit-config.json：把数据目录与外部插件目录指到 DevKit 的真实目录（与 DevKit 的
+  //    scripts/write-runtime-config.sh 写入的内容等价；工作区内的 DevKit 缺 runtime，改用
+  //    E2E 配置入口 ANNO_ELEC_E2E_DEVKIT_CONFIG 传入）
   fs.writeFileSync(
     DEVKIT_CONFIG_PATH,
     JSON.stringify(
@@ -213,14 +221,20 @@ function prepareSandbox() {
     ) + "\n",
   );
 
-  // 4) 本插件部署产物：<plugins>/<id>/main.js + 同目录依赖模块（weather/、ui/）
-  copyTree(path.join(ROOT, "dist"), path.join(PLUGINS_DIR, PLUGIN_ID));
+  // 4) 部署本插件构建产物：<plugins>/<插件ID>/（main.js + 同目录依赖模块 weather/、ui/）
+  const target = path.join(PLUGINS_DIR, PLUGIN_ID);
+  fs.rmSync(target, { recursive: true, force: true });
+  copyTree(path.join(ROOT, "dist"), target);
 
-  // 5) 预置 zone（真实教室已配置过区间；否则公告页自己的 zoneModal 会全屏遮罩）
-  fs.writeFileSync(
-    path.join(DATA_DIR, "app-config.json"),
-    JSON.stringify({ zone: "zone1", schoolCode: "weather-e2e" }, null, 2) + "\n",
-  );
+  // 5) 预置 zone（真实教室已配置过区间；否则公告页自己的 zoneModal 会全屏遮罩）。
+  //    已存在的 app-config.json 不覆盖（保留用户配置）。
+  const appConfigPath = path.join(DATA_DIR, "app-config.json");
+  if (!fs.existsSync(appConfigPath)) {
+    fs.writeFileSync(
+      appConfigPath,
+      JSON.stringify({ zone: "zone1", schoolCode: "weather-e2e" }, null, 2) + "\n",
+    );
+  }
 
   return { logFile: path.join(DATA_DIR, "logs", "app.log") };
 }

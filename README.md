@@ -52,15 +52,22 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 | 项 | 值 |
 |---|---|
 | 插件 ID / 版本 | `anno-weather` / `0.1.0` |
-| 入口 | `src/main.ts`（编译产物 `dist/main.js`，CommonJS） |
+| 入口 | `workspace/anno-weather/src/main.ts`（编译产物 `dist/main.js` → 部署到 `workspace/plugins/anno-weather/`） |
 | 主页面浮窗 | 公告页左上角轻量固定条（图标 + 温度 + 天气现象），点击打开详情 |
 | 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS |
 | 数据来源 | Open-Meteo（预报 + 空气质量）；缓存走 `anno.storage`，日志走 `anno.logger` |
 | 状态处理 | 初始化中 / 加载中 / 成功 / 失败 / 数据暂不可用 / 数据不完整 / 缓存降级 |
 
+目录：
+
+- `workspace/anno-weather/` — 插件 TypeScript 工程（`src/`、`ui/`、`tests/`、`scripts/`）
+- `workspace/plugins/anno-weather/` — 部署产物（DevKit 加载的插件目录）
+- `README (1).md` / `agents.md` / `scripts/` / `data/` / `workspace/` — 工作区内的 DevKit 开发包（只读参考）
+
 文档：
 
-- [`docs/sdk-research.md`](./docs/sdk-research.md) — SDK 源码研究结论与实际使用的 API 清单
+- [`docs/sdk-api-evidence.md`](./docs/sdk-api-evidence.md) — 实际使用的 SDK API → 源代码位置 / 差异记录
+- [`docs/sdk-research.md`](./docs/sdk-research.md) — SDK 源码研究结论
 - [`docs/class-rain-notes.md`](./docs/class-rain-notes.md) — class-rain 浮窗实现参考结论
 - [`docs/architecture.md`](./docs/architecture.md) — 模块结构、数据流、浮窗↔Modal 连接、生命周期
 - [`docs/weather-data-contract.md`](./docs/weather-data-contract.md) — 天气数据公共契约
@@ -86,10 +93,11 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 具体构建和运行方式以仓库内的开发配置及文档为准。
 
 ```bash
+cd workspace/anno-weather
 npm install        # 只装 typescript（devDependency）
 npm run build      # ui/ → src/ui/generated.ts + tsc → dist/
 npm test           # 单元测试
-npm run verify:devkit   # 真实 Electron（DevKit 沙箱）验证 + 截图
+npm run verify:devkit   # 真实 Electron（DevKit 目录 + SDK 当前运行时）验证 + 截图
 ```
 
 开发约束与部署方式见 [`AGENTS.md`](./AGENTS.md)。

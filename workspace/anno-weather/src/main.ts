@@ -73,17 +73,6 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-function initialView(): WeatherView {
-  return buildWeatherView({
-    phase: "initializing",
-    snapshot: null,
-    source: "none",
-    error: "",
-    stale: false,
-    revision: 0,
-  });
-}
-
 function readyStateOf(anno: AnnoAPI | null): AnnoWebviewReadyState | null {
   if (!anno) return null;
   try {

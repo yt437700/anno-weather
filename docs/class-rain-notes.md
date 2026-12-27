@@ -1,7 +1,10 @@
 # class-rain 主页面浮窗实现参考结论
 
-> 参考对象：`/data/projects/annoapp-electron/anno-elec/src/plugins/class-rain/main.ts`
-> 与 `src/plugins/class-rain/lib/ui.ts`（只读，未修改）。
+> 参考对象（只读，未修改）：
+> - `/data/projects/dsh-workpace-162fbcd6-f118-11f1-b48d-0cc47a13a9f2-dir/backup-audit-2026年 12月 06日 星期日 15:00:07 CST/03-插件源码库/class-rain/`
+>   （`main.js` + `lib/ui.js` —— 编译版交付；`交接说明.md` 说明结构）
+> - `/data/projects/annoapp-electron/anno-elec/src/plugins/class-rain/main.ts` 与 `lib/ui.ts`（同源 TS 版）
+>
 > 目的：确认「当前 SDK 下主页面浮窗怎么挂、点击怎么绑、生命周期怎么清」。
 > 只取实现所需的最小思路，**不照搬**其复杂逻辑。
 
@@ -46,7 +49,7 @@
 
 | 能力 | class-rain | 本插件（anno-weather） |
 |---|---|---|
-| 浮窗 DOM | 自建 div + 注入 CSS | 同路径，但仅 1 个 125×34 的小固定条（图标 + 温度 + 天气现象） |
+| 浮窗 DOM | 自建 div + 注入 CSS | 同路径，但仅 1 个轻量固定条（图标 + 温度 + 天气现象，约 100–130×34） |
 | 详情 UI | 自建遮罩/面板 | 宿主 Modal（`anno.createModal`）+ 负责人 HTML/CSS |
 | 事件 | 多个按钮点击 + 遮罩 | 只有浮窗一个 `click` 订阅 |
 | 定时器 | 轮询 + 自动关闭 + 重试 | 10 分钟自动刷新 + 失败退避（仅数据层） |

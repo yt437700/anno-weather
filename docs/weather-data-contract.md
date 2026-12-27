@@ -1,9 +1,9 @@
 # 天气数据契约（第一版）
 
-> 状态：第一版（Base）已实现并接入。**结构变更属于破坏性变更**：修改 `src/weather/types.ts`
+> 状态：第一版（Base）已实现并接入。**结构变更属于破坏性变更**：修改 `workspace/anno-weather/src/weather/types.ts`
 > 或本文件的字段前，需要同步 UI、分析算法与外部数据接口的负责人。
 >
-> 说明：当前工作区在本次开发前只有 README/LICENSE，没有已落地的天气数据接口或算法实现。
+> 说明：工作区没有已落地的第三方天气数据接口或算法实现（正式 UI 由负责人提供）。
 > 第一版 Base 由本插件自己完成 Open-Meteo 的接入与规范化，并把契约固定下来；
 > 后续若接入独立的数据 API / 算法实现，只需实现同一契约（或提出变更评审）。
 
@@ -50,7 +50,7 @@
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| `phase` | `initializing \| loading \| ready \| error` | 见 `docs/architecture.md` §3 |
+| `phase` | `initializing \| loading \| ready \| error` | 见 `docs/architecture.md` §4 |
 | `snapshot` | `WeatherSnapshot \| null` | 当前展示的快照（可能来自缓存） |
 | `source` | `live \| cache \| none` | 数据是否是本次实时获取的 |
 | `error` | `string` | 最近一次失败原因（成功为 `""`） |
