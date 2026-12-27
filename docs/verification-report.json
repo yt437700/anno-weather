@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T06:21:43.334Z",
+  "generatedAt": "2026-12-27T06:22:51.131Z",
   "sdkRepo": "/data/projects/annoapp-electron/anno-elec",
   "sandbox": ".devkit",
   "total": 26,
@@ -18,12 +18,12 @@
     {
       "name": "主页面浮窗已挂载到公告页（position:fixed，唯一一个）",
       "ok": true,
-      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[101.80908203125,33.968177795410156]}"
+      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[137.24998474121094,33.968177795410156]}"
     },
     {
       "name": "浮窗展示真实天气数据（温度 + 天气现象）",
       "ok": true,
-      "detail": "15°晴"
+      "detail": "15°晴 · 缓存"
     },
     {
       "name": "浮窗 HTML 是轻量结构（图标 + 温度 + 描述）",
@@ -68,7 +68,7 @@
     {
       "name": "底部数据来源与更新时间是真实信息（Open-Meteo）",
       "ok": true,
-      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 14:21\"}"
+      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 14:21（缓存）\"}"
     },
     {
       "name": "折线图按真实温度重算（path d / 圆点坐标已更新）",
