@@ -96,3 +96,21 @@
 `AnnoElement`（`setAttribute` / `setInnerHTML` / `setTextContent` / `appendChild` / `remove` /
 `addEventListener`）、`anno.createModal`、`AnnoModal`（`show` / `destroy` / `destroyed` / `container`）、
 `AnnoModalContainer`（`clear` / `createElement` / `appendChild` / `querySelector` / `querySelectorAll`）。
+
+## 9. 参考的 SDK 示例 / 开发指南（实际查阅）
+
+| 材料 | 位置 | 查到的内容（本插件怎么用） |
+|---|---|---|
+| SDK 类型（唯一权威） | `anno-elec/packages/anno-plugin-sdk/index.d.ts`（= 本仓库 `workspace/anno-weather/sdk/index.d.ts` 镜像） | 入口对象 / `AnnoAPI` / `AnnoElement` / `AnnoModal` / `AnnoModalContainer` 的签名与约束 |
+| SDK API 参考（含 Modal 章节） | `anno-elec/docs/plugin-sdk/SDK-API-参考.md`（§10 DOM / §10.7 已知缺陷 / §11 `anno.createModal`） | 两层就绪、句柄生命周期、`container.html()` 清洗策略、Modal 生命周期与错误形态 |
+| 插件开发指南 | `anno-elec/docs/plugin-sdk/插件开发指南.md`、`/data/projects/anno-plugin-devkit/docs/插件开发指南.md` | 入口规范、`import type`、生命周期/超时、常见陷阱 |
+| 构建与发布 | `anno-elec/docs/plugin-sdk/构建与发布.md`、`/data/projects/anno-plugin-devkit/docs/构建与发布.md` | 外部插件目录与渠道门禁、单插件 ID 唯一性、部署方式 |
+| 示例：`hello-anno` | `anno-elec/packages/anno-plugin-sdk/examples/hello-anno/main.ts` | 默认导出结构、两层就绪挂载模式、`webview:reloaded` 清理、回读验证（本插件 `main.ts` 的挂载/清理流程参照此例） |
+| 示例：`interactive-button` | `.../examples/interactive-button/main.ts` | `AnnoElement.addEventListener("click")` 的用法与取消函数、事件摘要 payload、5 个白名单事件（本插件浮窗 click 订阅参照） |
+| 示例：`weather-plugin`（旧版内置） | `.../examples/weather-plugin/main.ts`、`anno-elec/src/plugins/weather/main.ts` | Open-Meteo 请求参数、WMO 天气码文案、缓存键与 `anno.storage` 用法（数据侧沿用其口径；UI 不用它的自绘面板） |
+| 基础模板 | `anno-elec/packages/anno-plugin-sdk/templates/basic/{main.ts,tsconfig.json,package.json}` | `tsconfig`（`module: commonjs`、`types: []`）、插件工程结构 |
+| DevKit 说明与规范 | 工作区根 `README (1).md`、`agents.md`、`workspace/README.md`；`/data/projects/anno-plugin-devkit/README.md` | DevKit 目录约定、插件放 `workspace/plugins/<id>/main.js`、只读范围与禁令、启动脚本行为 |
+| SDK 源码（最终依据） | `anno-elec/src/plugin-system/**`（加载器 / 宿主 / API / DOM / Modal / 事件总线 / 契约） | `docs/sdk-api-evidence.md` 的逐条源码位置 |
+
+> 示例插件没有演示 `anno.createModal`（Modal 是 SDK 源码新增能力）；Modal 的用法以
+> `anno-elec/docs/plugin-sdk/SDK-API-参考.md` §11、`index.d.ts` 与 `modal/host.ts` / `dom/agent.ts` 实现为准。

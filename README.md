@@ -72,6 +72,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - [`docs/architecture.md`](./docs/architecture.md) — 模块结构、数据流、浮窗↔Modal 连接、生命周期
 - [`docs/weather-data-contract.md`](./docs/weather-data-contract.md) — 天气数据公共契约
 - [`docs/verification.md`](./docs/verification.md) — 测试与真实运行验证记录（含截图）
+- [`docs/deliverables.md`](./docs/deliverables.md) — 交付物与文件清单
 
 ## Development
 
