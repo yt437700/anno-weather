@@ -37,10 +37,6 @@ import {
 } from "./ui/widget";
 import { createWeatherModal, type WeatherModalHandle } from "./ui/modal";
 
-const PLUGIN_ID = "anno-weather";
-const PLUGIN_NAME = "Anno 天气";
-const PLUGIN_VERSION = "0.1.0";
-
 /** 浮窗挂载失败后的重试（次数与间隔）；就绪事件本身也会再次触发挂载 */
 const MOUNT_RETRY_DELAYS_MS = [1500, 3000, 6000];
 
@@ -61,7 +57,7 @@ let offReloaded: (() => void) | null = null;
 
 let destroyed = false;
 let mounting = false;
-let mountRetryTimer: unknown = null;
+let mountRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let mountRetryCount = 0;
 let lifecycleId = 0;
 let lastView: WeatherView | null = null;
@@ -150,7 +146,7 @@ async function tryMount(source: string): Promise<void> {
     const view = lastView ?? buildWeatherView(service?.getState() ?? fallbackState());
     const handles = await mountWidget({
       dom: anno.mainwindow.webview.dom,
-      pluginId: PLUGIN_ID,
+      pluginId: plugin.id,
       view,
       onClick: () => {
         void openDetail().catch((error) => {
@@ -305,9 +301,12 @@ async function teardown(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const plugin = {
-  id: PLUGIN_ID,
-  name: PLUGIN_NAME,
-  version: PLUGIN_VERSION,
+  // 元数据必须写成字符串字面量：内置插件构建（原程序 scripts/build-plugins.js /
+  // scripts/plugin-source-scan.js）从源码文本静态提取 id / name / version，
+  // 不识别常量与变量。改版本号时只改这里。
+  id: "anno-weather",
+  name: "Anno 天气",
+  version: "0.1.0",
 
   async initialize(anno: AnnoAPI): Promise<void> {
     // 宿主重复 initialize（模块实例被重用）时，先把上一轮订阅/定时器/节点清干净
@@ -324,7 +323,7 @@ const plugin = {
     destroyed = false;
 
     anno.logger.info(
-      `weather 插件初始化（${PLUGIN_ID} v${PLUGIN_VERSION} 位置=${DEFAULT_LOCATION.city}）`,
+      `weather 插件初始化（${plugin.id} v${plugin.version} 位置=${DEFAULT_LOCATION.city}）`,
     );
 
     // 数据层：先订阅状态，再启动（启动会读缓存 + 首次取数）

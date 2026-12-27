@@ -93,8 +93,8 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   let started = false;
   let stopped = false;
   let inFlight: Promise<void> | null = null;
-  let autoTimer: unknown = null;
-  let retryTimer: unknown = null;
+  let autoTimer: ReturnType<typeof setInterval> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
 
   function emit(next: Omit<WeatherState, "revision">): void {
