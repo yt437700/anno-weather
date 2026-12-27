@@ -226,6 +226,13 @@ function prepareSandbox() {
   fs.rmSync(target, { recursive: true, force: true });
   copyTree(path.join(ROOT, "dist"), target);
 
+  // 4.1) 清掉本插件的存储（anno.storage 落盘文件），让本次验证从冷启动开始（避免旧缓存干扰）
+  try {
+    fs.rmSync(path.join(DATA_DIR, "plugin-data", `${PLUGIN_ID}.json`), { force: true });
+  } catch {
+    // 不存在也无所谓
+  }
+
   // 5) 预置 zone（真实教室已配置过区间；否则公告页自己的 zoneModal 会全屏遮罩）。
   //    已存在的 app-config.json 不覆盖（保留用户配置）。
   const appConfigPath = path.join(DATA_DIR, "app-config.json");
@@ -523,13 +530,14 @@ async function main() {
           const el = document.querySelector('#anno-weather-widget');
           if (!el) return null;
           const text = el.textContent || '';
-          if (text.includes('--°') || !text.includes('°')) return null;
+          // 冷启动先读缓存；等的是「本次实时获取成功」后的实时态（不带“缓存”字样）
+          if (text.includes('--°') || !text.includes('°') || text.includes('缓存')) return null;
           return { text, html: el.innerHTML };
         })()`),
-      60000,
-      "浮窗显示真实天气数据",
+      90000,
+      "浮窗显示实时天气数据（Open-Meteo 取数成功）",
     );
-    record("浮窗展示真实天气数据（温度 + 天气现象）", !!widgetData, widgetData.text);
+    record("浮窗展示实时天气数据（温度 + 天气现象，非缓存）", !!widgetData, widgetData.text);
     record("浮窗 HTML 是轻量结构（图标 + 温度 + 描述）", /aw-icon/.test(widgetData.html) && /aw-temp/.test(widgetData.html) && /aw-desc/.test(widgetData.html));
 
     // 归档/宿主页面没有被 CSS 污染
@@ -672,8 +680,10 @@ async function main() {
       JSON.stringify({ summary: modalData.summary.replace(/<br>/g, " / "), meta: modalData.meta, alertCount: modalData.alertCount }),
     );
     record(
-      "底部数据来源与更新时间是真实信息（Open-Meteo）",
-      modalData.source === "数据来源：Open-Meteo" && /^更新时间：\d+月\d+日 \d{2}:\d{2}/.test(modalData.updated),
+      "底部数据来源与更新时间是真实信息（Open-Meteo，实时态不带“缓存”）",
+      modalData.source === "数据来源：Open-Meteo" &&
+        /^更新时间：\d+月\d+日 \d{2}:\d{2}/.test(modalData.updated) &&
+        !modalData.updated.includes("缓存"),
       JSON.stringify({ source: modalData.source, updated: modalData.updated }),
     );
     record(

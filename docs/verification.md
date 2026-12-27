@@ -1,6 +1,8 @@
 # 验证记录（第一版 Base）
 
 > 所有命令都在 `workspace/anno-weather/` 下执行（`npm install` 只装 typescript devDependency）。
+> E2E 在启动前会删除本插件的存储文件（`data/plugin-data/anno-weather.json`），使验证从冷启动开始；
+> 等的是「本次实时取数成功」后的实时态，截图不展示缓存态。
 
 ## 1. 构建
 
@@ -49,14 +51,14 @@ DevKit 缺 runtime/sdk，故用 `ANNO_ELEC_E2E_DEVKIT_CONFIG` 传入同一份目
 ```text
 ok   DevKit 运行时加载并初始化插件（plugin.init）
 ok   主页面浮窗已挂载到公告页（position:fixed，唯一一个） 101.8×34.0
-ok   浮窗展示真实天气数据（温度 + 天气现象）：15°晴
+ok   浮窗展示实时天气数据（温度 + 天气现象，非缓存）：15°晴
 ok   未污染公告页样式（body min-width=0px / background 未被负责人 CSS 改写）
 ok   点击浮窗打开宿主 Modal（display=flex, title=天气 · 今日, 面板 736×910）
 ok   Modal 内是负责人提供的 HTML（.weather-ui 已渲染、数值已填）
 ok   未来 6 小时数据绑定：labels 现在/15时/…/19时；icons #wx-hour-clear ×6
 ok   更多详情：今天无明显降水（0%）/ 最高 15°，最低 13° / 东北风 3级，阵风 6级 / 优（AQI 29）
 ok   主卡结论/提醒：天气凉爽，/降水可能性较小。 · 体感 12° · 最高 15° · 最低 13° · 1 项
-ok   底部：数据来源：Open-Meteo / 更新时间：12月27日 14:18
+ok   底部：数据来源：Open-Meteo / 更新时间：12月27日 14:23
 ok   折线图按真实温度重算（6 点 cy = 148.00 … 172.00）
 ok   负责人字体生效（Noto Sans SC / Bootstrap Icons loaded）
 ok   SVG 符号解析成功；画布在容器内不滚动（zoom 0.94）

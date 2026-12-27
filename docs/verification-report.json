@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T06:22:51.131Z",
+  "generatedAt": "2026-12-27T06:23:51.343Z",
   "sdkRepo": "/data/projects/annoapp-electron/anno-elec",
   "sandbox": ".devkit",
   "total": 26,
@@ -18,12 +18,12 @@
     {
       "name": "主页面浮窗已挂载到公告页（position:fixed，唯一一个）",
       "ok": true,
-      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[137.24998474121094,33.968177795410156]}"
+      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[101.80908203125,33.968177795410156]}"
     },
     {
-      "name": "浮窗展示真实天气数据（温度 + 天气现象）",
+      "name": "浮窗展示实时天气数据（温度 + 天气现象，非缓存）",
       "ok": true,
-      "detail": "15°晴 · 缓存"
+      "detail": "15°晴"
     },
     {
       "name": "浮窗 HTML 是轻量结构（图标 + 温度 + 描述）",
@@ -66,9 +66,9 @@
       "detail": "{\"summary\":\"天气凉爽， / 降水可能性较小。\",\"meta\":\"体感 12° · 最高 15° · 最低 13°\",\"alertCount\":\"1 项\"}"
     },
     {
-      "name": "底部数据来源与更新时间是真实信息（Open-Meteo）",
+      "name": "底部数据来源与更新时间是真实信息（Open-Meteo，实时态不带“缓存”）",
       "ok": true,
-      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 14:21（缓存）\"}"
+      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 14:23\"}"
     },
     {
       "name": "折线图按真实温度重算（path d / 圆点坐标已更新）",
@@ -118,7 +118,7 @@
     {
       "name": "reload 后再次点击浮窗，Modal 内容在新会话重建（含样式注入）",
       "ok": true,
-      "detail": "{\"temp\":\"15\",\"hasStyle\":true}"
+      "detail": "{\"temp\":\"17\",\"hasStyle\":true}"
     },
     {
       "name": "退出时插件完成卸载清理（plugin.destroy / 已卸载日志）",
