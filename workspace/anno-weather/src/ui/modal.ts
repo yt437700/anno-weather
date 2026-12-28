@@ -1,6 +1,7 @@
 /**
  * 天气详情 Modal：用 SDK 的 `anno.createModal()` 宿主 Modal + 受控内容容器承载
- * 项目负责人提供的天气 UI（ui/index.html + ui/styles.css）。
+ * 项目负责人提供的天气 UI（ui/index.html + ui/styles.css），并在同一设计体系下
+ * 补充「未来 / 趋势 / 空气 / 设置」四个分页（见 src/ui/pages.ts）。
  * ---------------------------------------------------------------------------
  * 为什么不直接把 HTML 塞进 container.html()：
  *   1) container.html() 的清洗白名单会**整棵移除 <svg>**，而负责人 UI 的全部天气
@@ -8,11 +9,20 @@
  *   2) 负责人的 HTML 就是完整静态页面，应该原样保留，不做插件侧的“二次设计”。
  *   因此采用 SDK 提供的等价合法路径：
  *        container.createElement("style") + setTextContent(CSS) + appendChild
- *        container.createElement("div")   + setInnerHTML(负责人 HTML) + appendChild
+ *        container.createElement("div")   + setInnerHTML(负责人 HTML + 分页标记) + appendChild
  *   两者内容都是本插件自带的可信静态资源（不是公告正文等外部输入），不涉及注入面。
+ *
+ * 分页切换：
+ *   - 负责人 HTML 的 5 个 `.tab` 按钮绑定 click → 切换 `.tab--active` / `aria-current`；
+ *   - 今日页四个 section（.hero/.alert/.hourly/.details）与四个 `.awu-page` 二选一显示
+ *     （加 `.awu-hidden` / `.awu-page--visible`），两者高度完全相同（714px）→ 布局不跳动；
+ *   - 导航文案按需求把「空气质量」统一为「空气」（只改该标签文字，不改负责人 HTML 源文件）；
+ *   - 切换分页时同步宿主 Modal 标题（天气 · 今日/未来/趋势/空气/设置）。
  *
  * 数据绑定：DOM 建好后用 container.querySelector/All（受控容器范围查询）拿句柄并缓存，
  * 之后状态变化只对已缓存的句柄 setTextContent / setAttribute，不再重复查询与重建。
+ * 今日页按句柄增量更新；未来/趋势/空气三个分页用 view 重新生成 innerHTML（无交互元素）；
+ * 设置页是静态控件，只切 active 类并绑定 click（点击回调交回 main 保存/应用设置）。
  * 页面 reload / 导航后旧句柄全部失效：sessionId 变化即触发重建（见 ensureContent）。
  */
 
@@ -24,9 +34,20 @@ import type {
 } from "@anno/plugin-sdk";
 import { WEATHER_UI_CSS, WEATHER_UI_HTML } from "./generated";
 import { EXTRA_SYMBOLS_HTML, alertSymbol, heroSymbol, hourSymbol } from "./icons";
+import {
+  PAGES_CSS,
+  PAGE_NAMES,
+  SETTING_BUTTONS,
+  expandOwnerHtml,
+  renderAirPage,
+  renderFuturePage,
+  renderTrendPage,
+  type SettingButtonSpec,
+} from "./pages";
 import { escapeHtml, type HourView, type WeatherView } from "./view";
+import type { WeatherSettings } from "../weather/settings";
 
-/** Modal 外壳（宿主渲染标题栏与关闭按钮）标题：取自负责人 HTML 的 <title> */
+/** Modal 外壳（宿主渲染标题栏与关闭按钮）默认标题：取自负责人 HTML 的 <title> */
 export const MODAL_TITLE = "天气 · 今日";
 /**
  * Modal 外壳尺寸：内容画布 749×854（负责人当前 CSS 的实际排版高度）
@@ -50,6 +71,12 @@ interface ModalRefs {
   sessionId: string | null;
   /** 最近一次写入的 WeatherView.revision */
   revision: number;
+  /** 最近一次写入的 WeatherView.settingsKey */
+  settingsKey: string;
+  /** 当前显示的分页下标（0=今日，1..4=未来/趋势/空气/设置） */
+  activePage: number;
+  /** 当前设置（设置页按钮改动后与 main 保持一致） */
+  currentSettings: WeatherSettings | null;
   heroArtUse: AnnoElement | null;
   heroTemp: AnnoElement | null;
   heroPill: AnnoElement | null;
@@ -68,12 +95,32 @@ interface ModalRefs {
   detailSubs: AnnoElement[];
   sourceText: AnnoElement | null;
   updatedText: AnnoElement | null;
+  // 导航与分页
+  mainEl: AnnoElement | null;
+  tabs: AnnoElement[];
+  airTabLabel: AnnoElement | null;
+  todaySections: AnnoElement[];
+  futurePage: AnnoElement | null;
+  trendPage: AnnoElement | null;
+  airPage: AnnoElement | null;
+  settingPage: AnnoElement | null;
+  settingLocation: AnnoElement | null;
+  settingUpdated: AnnoElement | null;
+  settingState: AnnoElement | null;
+  settingButtons: Array<{ spec: SettingButtonSpec; el: AnnoElement }>;
+  /** 本内容上的 DOM 事件订阅（重建/销毁前先取消） */
+  listeners: Array<() => Promise<void>>;
 }
 
 export interface WeatherModalDeps {
   anno: AnnoAPI;
   /** 用户通过宿主外壳关闭 Modal（关闭按钮 / 遮罩 / Escape）后回调 */
   onClose?: () => void;
+  /**
+   * 用户在设置页修改了设置：由 main 负责保存、应用到 WeatherService / 浮窗，
+   * 并用新的 WeatherView 调 `modal.update()` 回显（本函数只上报 next）。
+   */
+  onSettingsChange?: (next: WeatherSettings) => void | Promise<void>;
 }
 
 export interface WeatherModalHandle {
@@ -141,13 +188,36 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     }
   }
 
+  /** 取消当前内容的 DOM 订阅（重建 / 销毁前调用；旧句柄失效时静默忽略） */
+  async function disposeRefs(): Promise<void> {
+    const current = refs;
+    refs = null;
+    if (!current) return;
+    for (const off of current.listeners) {
+      try {
+        await off();
+      } catch {
+        // 旧文档句柄已失效：订阅随文档消失
+      }
+    }
+    current.listeners.length = 0;
+  }
+
   async function collectRefs(
     container: AnnoModalContainer,
     sessionId: string | null,
   ): Promise<ModalRefs> {
+    const todaySections: AnnoElement[] = [];
+    for (const selector of [".hero", ".alert", ".hourly", ".details"]) {
+      const el = await container.querySelector(selector);
+      if (el) todaySections.push(el);
+    }
     return {
       sessionId,
       revision: -1,
+      settingsKey: "",
+      activePage: 0,
+      currentSettings: null,
       heroArtUse: await container.querySelector(".hero__art use"),
       heroTemp: await container.querySelector(".hero__temp"),
       heroPill: await container.querySelector(".hero__pill"),
@@ -166,28 +236,134 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       detailSubs: await container.querySelectorAll(".detail-tile__sub"),
       sourceText: (await container.querySelectorAll(".footer__item--source span"))[0] ?? null,
       updatedText: (await container.querySelectorAll(".footer__item--updated span"))[1] ?? null,
+      mainEl: await container.querySelector(".weather-ui"),
+      tabs: await container.querySelectorAll(".tab"),
+      airTabLabel: await container.querySelector(".tab--air span"),
+      todaySections,
+      futurePage: await container.querySelector('[data-page="future"]'),
+      trendPage: await container.querySelector('[data-page="trend"]'),
+      airPage: await container.querySelector('[data-page="air"]'),
+      settingPage: await container.querySelector('[data-page="setting"]'),
+      settingLocation: await container.querySelector(".awu-setting__location"),
+      settingUpdated: await container.querySelector(".awu-setting__updated"),
+      settingState: await container.querySelector(".awu-setting__state"),
+      settingButtons: [],
+      listeners: [],
     };
   }
 
-  /** 重建内容：清空容器 → 注入负责人 CSS → 注入负责人 HTML（+ 扩展符号）→ 缓存句柄 */
+  /** 切换分页（只切 class / 标题，不重建 DOM，布局高度不变） */
+  async function selectPage(r: ModalRefs, index: number, updateTitle: boolean): Promise<void> {
+    const pageIndex = Math.max(0, Math.min(PAGE_NAMES.length - 1, Math.trunc(index)));
+    r.activePage = pageIndex;
+    for (let i = 0; i < r.tabs.length; i += 1) {
+      const tab = r.tabs[i];
+      if (i === pageIndex) {
+        await tab.addClass("tab--active");
+        await tab.setAttribute("aria-current", "page");
+      } else {
+        await tab.removeClass("tab--active");
+        await tab.removeAttribute("aria-current");
+      }
+    }
+    for (const section of r.todaySections) {
+      if (pageIndex === 0) await section.removeClass("awu-hidden");
+      else await section.addClass("awu-hidden");
+    }
+    const pages = [r.futurePage, r.trendPage, r.airPage, r.settingPage];
+    for (let i = 0; i < pages.length; i += 1) {
+      const page = pages[i];
+      if (!page) continue;
+      if (i + 1 === pageIndex) await page.addClass("awu-page--visible");
+      else await page.removeClass("awu-page--visible");
+    }
+    if (r.mainEl) {
+      await r.mainEl.setAttribute("aria-label", `天气界面（${PAGE_NAMES[pageIndex]}）`);
+    }
+    const m = modal;
+    if (updateTitle && m && !m.destroyed) {
+      try {
+        await m.setTitle(`天气 · ${PAGE_NAMES[pageIndex]}`);
+      } catch {
+        // 标题同步失败不影响分页切换
+      }
+    }
+  }
+
+  /** 设置页按钮点击：算出下一份设置并交回 main（保存 / 应用 / 回推新视图） */
+  async function handleSettingClick(r: ModalRefs, spec: SettingButtonSpec): Promise<void> {
+    if (refs !== r) return;
+    const current = r.currentSettings;
+    if (!current || !deps.onSettingsChange) return;
+    let next: WeatherSettings;
+    if (spec.setting === "refresh") {
+      const minutes = Number(spec.value);
+      if (!Number.isFinite(minutes)) return;
+      next = { refreshMinutes: minutes, widgetReminders: current.widgetReminders };
+    } else {
+      next = { refreshMinutes: current.refreshMinutes, widgetReminders: spec.value === "on" };
+    }
+    if (
+      next.refreshMinutes === current.refreshMinutes &&
+      next.widgetReminders === current.widgetReminders
+    ) {
+      return;
+    }
+    await deps.onSettingsChange(next);
+  }
+
+  /** 绑定导航标签与设置按钮的 click（在内容重建后调用一次） */
+  async function bindContent(
+    container: AnnoModalContainer,
+    r: ModalRefs,
+  ): Promise<void> {
+    // 需求：导航文案「空气质量」统一改为「空气」（只改文字，不动负责人 HTML 源文件）
+    if (r.airTabLabel) await r.airTabLabel.setTextContent("空气");
+
+    for (let i = 0; i < r.tabs.length; i += 1) {
+      const off = await r.tabs[i].addEventListener("click", () => {
+        void selectPage(r, i, true).catch((error) => {
+          anno.logger.warn("weather 切换详情分页失败", errorText(error));
+        });
+      });
+      r.listeners.push(off);
+    }
+    for (const spec of SETTING_BUTTONS) {
+      const el = await container.querySelector(spec.selector);
+      if (!el) continue;
+      r.settingButtons.push({ spec, el });
+      const off = await el.addEventListener("click", () => {
+        void handleSettingClick(r, spec).catch((error) => {
+          anno.logger.warn("weather 应用设置失败", errorText(error));
+        });
+      });
+      r.listeners.push(off);
+    }
+    // 初始状态：今日页 + 对应 tab / 标题
+    await selectPage(r, 0, true);
+  }
+
+  /** 重建内容：清空容器 → 注入负责人 CSS（+ 分页 CSS）→ 注入负责人 HTML（+ 分页 + 扩展符号）→ 缓存句柄 */
   async function buildContent(sessionId: string | null): Promise<ModalRefs | null> {
     const m = ensureModal();
     if (!m) return null;
     const container = m.container;
 
+    await disposeRefs();
     await container.clear();
 
     const styleEl = await container.createElement("style");
-    await styleEl.setTextContent(WEATHER_UI_CSS);
+    await styleEl.setTextContent(WEATHER_UI_CSS + PAGES_CSS);
     await container.appendChild(styleEl);
 
     const hostEl = await container.createElement("div");
     await hostEl.setAttribute("id", "anno-weather-ui-host");
-    await hostEl.setInnerHTML(WEATHER_UI_HTML + EXTRA_SYMBOLS_SVG);
+    await hostEl.setInnerHTML(expandOwnerHtml(WEATHER_UI_HTML) + EXTRA_SYMBOLS_SVG);
     await container.appendChild(hostEl);
 
     const collected = await collectRefs(container, sessionId);
     refs = collected;
+    await bindContent(container, collected);
     return collected;
   }
 
@@ -268,6 +444,31 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     }
   }
 
+  /** 设置页回显：选中态 + 当前位置 / 上次更新 / 数据状态 */
+  async function applySettingsUi(r: ModalRefs, view: WeatherView): Promise<void> {
+    const s = view.settings;
+    r.currentSettings = {
+      refreshMinutes: s.refreshMinutes,
+      widgetReminders: s.widgetReminders,
+    };
+    for (const { spec, el } of r.settingButtons) {
+      const active =
+        spec.setting === "refresh"
+          ? Number(spec.value) === s.refreshMinutes
+          : (spec.value === "on") === s.widgetReminders;
+      if (active) {
+        await el.addClass("awu-seg__btn--active");
+        await el.setAttribute("aria-pressed", "true");
+      } else {
+        await el.removeClass("awu-seg__btn--active");
+        await el.setAttribute("aria-pressed", "false");
+      }
+    }
+    if (r.settingLocation) await r.settingLocation.setTextContent(s.locationText);
+    if (r.settingUpdated) await r.settingUpdated.setTextContent(s.updatedText);
+    if (r.settingState) await r.settingState.setTextContent(s.dataStateText);
+  }
+
   async function applyData(r: ModalRefs, view: WeatherView): Promise<void> {
     // ---- 主天气卡 ----
     if (r.heroTemp) {
@@ -316,6 +517,20 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     if (r.sourceText) await r.sourceText.setTextContent(view.sourceText);
     if (r.updatedText) await r.updatedText.setTextContent(view.updatedText);
 
+    // ---- 分页：未来 / 趋势 / 空气（数据变化时整体重绘，无交互元素）----
+    const dataChanged = r.revision !== view.revision;
+    if (dataChanged) {
+      if (r.futurePage) await r.futurePage.setInnerHTML(renderFuturePage(view));
+      if (r.trendPage) await r.trendPage.setInnerHTML(renderTrendPage(view));
+      if (r.airPage) await r.airPage.setInnerHTML(renderAirPage(view));
+    }
+
+    // ---- 设置页回显（设置变化时更新选中态；数据变化时更新「上次更新 / 数据状态」）----
+    if (dataChanged || r.settingsKey !== view.settingsKey) {
+      await applySettingsUi(r, view);
+    }
+
+    r.settingsKey = view.settingsKey;
     r.revision = view.revision;
   }
 
@@ -352,7 +567,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       if (!openFlag) return;
       if (!modal || modal.destroyed) return;
       if (!refs || refs.sessionId !== currentSessionId(anno)) return;
-      if (refs.revision === view.revision) return;
+      if (refs.revision === view.revision && refs.settingsKey === view.settingsKey) return;
       try {
         await applyData(refs, view);
       } catch (error) {
@@ -369,8 +584,8 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     async destroy(): Promise<void> {
       const current = modal;
       modal = null;
-      refs = null;
       openFlag = false;
+      await disposeRefs();
       if (!current) return;
       try {
         await current.destroy();

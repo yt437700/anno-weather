@@ -62,12 +62,20 @@ export interface DailyPoint {
   precipProbabilityMax: number | null;
 }
 
-/** 空气质量（中国 AQI，本版由 PM2.5 / PM10 计算） */
+/**
+ * 空气质量（中国 AQI，本版由 PM2.5 / PM10 计算）。
+ * 其余污染物（O₃ / NO₂ / SO₂ / CO）只做展示，不参与本版 AQI 计算；
+ * 字段缺失时一律为 null（界面显示「—」，不得显示为 0）。
+ */
 export interface AirQuality {
   aqi: number;
   category: string;
   pm25: number | null;
   pm10: number | null;
+  o3: number | null;
+  no2: number | null;
+  so2: number | null;
+  co: number | null;
 }
 
 /** 规范化天气快照（单次获取的完整结果） */
@@ -89,7 +97,7 @@ export interface WeatherSnapshot {
   windGustKmh: number | null;
   /** 未来 6 小时（第一项是当前小时） */
   hourly: HourlyPoint[];
-  /** 今天起的最多 3 天 */
+  /** 今天起的最多 FORECAST_DAYS（7）天 */
   daily: DailyPoint[];
   /** 空气质量；接口失败或字段缺失时为 null */
   air: AirQuality | null;

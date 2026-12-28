@@ -4,7 +4,7 @@
  * 职责边界（详见 docs/architecture.md）：
  *   main.ts          插件入口：生命周期、事件订阅、挂载/卸载调度
  *   weather/*        天气业务：数据获取（Open-Meteo）、规范化、分析、状态机、缓存
- *   ui/widget.ts     主页面浮窗（公告页右上角的轻量入口，点击打开详情）
+ *   ui/widget.ts     主页面浮窗（公告页左上角的常驻天气卡片，点击打开详情）
  *   ui/modal.ts      天气详情 Modal（SDK host modal + 负责人提供的 HTML/CSS）
  *
  * 交互链路：主页面浮窗 → 点击 → 天气详情 Modal（宿主外壳 + 天气 UI）
@@ -26,11 +26,20 @@
 import type { AnnoAPI, AnnoWebviewReadyState } from "@anno/plugin-sdk";
 import { DEFAULT_LOCATION } from "./weather/client";
 import { createWeatherService, type WeatherService } from "./weather/service";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  normalizeSettings,
+  refreshIntervalMs,
+  saveSettings,
+  type WeatherSettings,
+} from "./weather/settings";
 import type { WeatherState } from "./weather/types";
 import { buildWeatherView, type WeatherView } from "./ui/view";
 import {
   WIDGET_ID,
   mountWidget,
+  releaseWidget,
   unmountWidget,
   updateWidget,
   type WidgetHandles,
@@ -49,6 +58,8 @@ let service: WeatherService | null = null;
 let modal: WeatherModalHandle | null = null;
 let widget: WidgetHandles | null = null;
 let offService: (() => void) | null = null;
+/** 当前设置（initialize 时从 anno.storage 读回；设置页修改后立即保存并应用） */
+let settings: WeatherSettings = { ...DEFAULT_SETTINGS };
 
 /** 主程序事件订阅（anno.events.on 返回同步取消函数） */
 let offPageReady: (() => void) | null = null;
@@ -103,7 +114,7 @@ function scheduleMountRetry(): void {
 
 function onStateChange(state: WeatherState): void {
   if (destroyed) return;
-  const view = buildWeatherView(state);
+  const view = buildWeatherView(state, settings);
   lastView = view;
   void (async () => {
     const currentWidget = widget;
@@ -143,7 +154,7 @@ async function tryMount(source: string): Promise<void> {
   const life = lifecycleId;
   const anno = annoRef;
   try {
-    const view = lastView ?? buildWeatherView(service?.getState() ?? fallbackState());
+    const view = lastView ?? buildWeatherView(service?.getState() ?? fallbackState(), settings);
     const handles = await mountWidget({
       dom: anno.mainwindow.webview.dom,
       pluginId: plugin.id,
@@ -192,10 +203,11 @@ async function openDetail(): Promise<void> {
     modal = createWeatherModal({
       anno,
       onClose: () => anno.logger.info("weather 详情 Modal 已关闭"),
+      onSettingsChange: (next) => applySettings(next),
     });
   }
   const state = service?.getState() ?? fallbackState();
-  const view = buildWeatherView(state);
+  const view = buildWeatherView(state, settings);
   const opened = await modal.open(view);
   if (!opened) return;
   anno.logger.info("weather 用户点击浮窗，已打开天气详情");
@@ -206,6 +218,55 @@ async function openDetail(): Promise<void> {
   }
 }
 
+/**
+ * 应用设置页修改：规范化 → 保存到 anno.storage → 更新刷新间隔 → 立即刷新浮窗与已打开的 Modal。
+ * 保存失败只记日志，内存中的设置仍然生效（不阻塞界面）。
+ */
+async function applySettings(next: WeatherSettings): Promise<void> {
+  if (destroyed || !annoRef) return;
+  const anno = annoRef;
+  const previous = settings;
+  const normalized = normalizeSettings(next);
+  if (
+    normalized.refreshMinutes === previous.refreshMinutes &&
+    normalized.widgetReminders === previous.widgetReminders
+  ) {
+    return;
+  }
+  settings = normalized;
+  if (normalized.refreshMinutes !== previous.refreshMinutes) {
+    service?.setAutoRefreshMs(refreshIntervalMs(normalized));
+    anno.logger.info(`weather 天气更新间隔已调整为 ${normalized.refreshMinutes} 分钟`);
+  }
+  if (normalized.widgetReminders !== previous.widgetReminders) {
+    anno.logger.info(`weather 浮窗天气提醒已${normalized.widgetReminders ? "开启" : "关闭"}`);
+  }
+  try {
+    await saveSettings(anno.storage, normalized);
+  } catch (error) {
+    anno.logger.warn("weather 保存设置失败", errorText(error));
+  }
+
+  // 设置变化不进 WeatherState.revision：这里主动把新视图推给浮窗与已打开的 Modal
+  const view = buildWeatherView(service?.getState() ?? fallbackState(), settings);
+  lastView = view;
+  const currentWidget = widget;
+  if (currentWidget) {
+    try {
+      await updateWidget(currentWidget, view);
+    } catch (error) {
+      anno.logger.warn("weather 应用设置后更新浮窗失败", errorText(error));
+    }
+  }
+  if (modal && modal.isOpen) {
+    try {
+      await modal.update(view);
+    } catch (error) {
+      anno.logger.warn("weather 应用设置后更新详情 Modal 失败", errorText(error));
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 公告页生命周期
 // ---------------------------------------------------------------------------
@@ -213,7 +274,10 @@ async function openDetail(): Promise<void> {
 function handleReload(): void {
   // 旧文档已销毁：旧句柄全部失效，不能也不需要在旧文档上 remove，直接丢弃引用。
   clearMountRetry();
+  const currentWidget = widget;
   widget = null;
+  // 旧文档里的浮窗轮播定时器必须停掉，否则会对失效句柄重复调用
+  if (currentWidget) releaseWidget(currentWidget);
   if (modal) modal.handlePageReload();
   annoRef?.logger.info("weather 检测到公告页重新加载，已清理旧页面引用");
 }
@@ -292,6 +356,7 @@ async function teardown(): Promise<void> {
   }
 
   lastView = null;
+  settings = { ...DEFAULT_SETTINGS };
   mountRetryCount = 0;
   mounting = false;
 }
@@ -326,10 +391,13 @@ const plugin = {
       `weather 插件初始化（${plugin.id} v${plugin.version} 位置=${DEFAULT_LOCATION.city}）`,
     );
 
-    // 数据层：先订阅状态，再启动（启动会读缓存 + 首次取数）
+    // 先读回已保存的设置（刷新间隔 / 浮窗提醒），再订阅状态并启动数据层（读缓存 + 首次取数）
+    settings = await loadSettings(anno.storage);
+    if (destroyed || life !== lifecycleId) return;
     const weatherService = createWeatherService({
       storage: anno.storage,
       logger: anno.logger,
+      autoRefreshMs: refreshIntervalMs(settings),
     });
     service = weatherService;
     offService = weatherService.subscribe((state) => onStateChange(state));
@@ -372,6 +440,8 @@ export const __internals = {
   openDetail,
   handleReload,
   buildWeatherView,
+  applySettings,
+  currentSettings: (): WeatherSettings => settings,
   initialState: fallbackState,
   refresh: (reason = "test"): Promise<void> => service?.refresh(reason) ?? Promise.resolve(),
 };

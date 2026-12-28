@@ -1,18 +1,31 @@
 /**
- * 视图模型：WeatherState → 界面直接可用的文本。
+ * 视图模型：WeatherState（+ 设置）→ 界面直接可用的文本 / 数据。
  * ---------------------------------------------------------------------------
- * 界面层（主页面浮窗 / 详情 Modal）都不自己拼文案，统一从这里取，保证两处
- * 状态描述一致（加载中 / 暂不可用 / 缓存 / 数据不完整）。
+ * 界面层（主页面浮窗 / 详情 Modal 各分页）都不自己拼文案，统一从这里取，
+ * 保证各处状态描述一致（加载中 / 暂不可用 / 缓存 / 数据不完整）。
  *
- * 文本长度受负责人 HTML 的固定布局约束：这里是 nowrap 的固定宽度区域，
+ * 文本长度受负责人 HTML 的固定布局约束：今日页是 nowrap 的固定宽度区域，
  * 文案都控制在与参考图相同的长度量级（过长的会被裁剪）。
+ * 「未来 / 趋势 / 空气 / 设置」分页使用本文件的 DayView / AirView / SettingsView，
+ * 只包含真实数据或明确的缺失占位（null → 「—」），不编造数值与评价。
  */
 
+import { primaryPollutantOf, weatherCodeText } from "../weather/codes";
+import { DEFAULT_LOCATION } from "../weather/client";
 import { analyzeWeather, fmtNumber, fmtTemp, type WeatherAnalysis } from "../weather/analysis";
+import {
+  DEFAULT_SETTINGS,
+  REFRESH_MINUTE_OPTIONS,
+  settingsKeyOf,
+  type WeatherSettings,
+} from "../weather/settings";
 import type {
+  AirQuality,
   AlertIconKind,
+  DailyPoint,
   HourlyPoint,
   WeatherIconKind,
+  WeatherSnapshot,
   WeatherState,
 } from "../weather/types";
 
@@ -22,15 +35,85 @@ export interface HourView {
   icon: WeatherIconKind;
   /** 图表用的温度数值（null = 缺失，不画点） */
   temperature: number | null;
+  /** 降水概率（0–100；null = 缺失，不画柱 / 不显示数值） */
+  precipProbability: number | null;
+}
+
+/** 「未来」与「趋势」共用的每日预报视图 */
+export interface DayView {
+  /** 日期文本，如「12月28日」；解析失败为「—」 */
+  dateText: string;
+  /** 日期标签：今天 / 明天 / 周X（解析失败为「—」） */
+  tagText: string;
+  isToday: boolean;
+  icon: WeatherIconKind;
+  /** 天气描述（由 WMO code 映射；未知码「未知」） */
+  text: string;
+  min: number | null;
+  max: number | null;
+  minText: string;
+  maxText: string;
+  precipProbability: number | null;
+  /** 「降水 70%」；缺失为「—」 */
+  precipText: string;
+}
+
+export type AqiLevel = "great" | "good" | "light" | "medium" | "heavy" | "severe" | "unknown";
+
+export interface PollutantView {
+  key: string;
+  name: string;
+  /** 浓度取整文本；缺失为「—」 */
+  valueText: string;
+}
+
+export interface AirView {
+  /** 是否有空气质量数据（false → 页面显示「暂无数据」/「—」） */
+  available: boolean;
+  aqi: number | null;
+  aqiText: string;
+  category: string;
+  level: AqiLevel;
+  /** 首要污染物：PM2.5 / PM10 / 无 / — */
+  primaryText: string;
+  pollutants: PollutantView[];
+}
+
+export interface RefreshOptionView {
+  minutes: number;
+  label: string;
+  selected: boolean;
+}
+
+export interface SettingsView {
+  refreshMinutes: number;
+  refreshOptions: RefreshOptionView[];
+  widgetReminders: boolean;
+  locationText: string;
+  sourceText: string;
+  /** 上次更新时间（无「更新时间：」前缀）；无数据为「—」 */
+  updatedText: string;
+  /** 当前数据状态：实时数据 / 缓存数据 / 加载中 / 暂不可用 */
+  dataStateText: string;
 }
 
 export interface WeatherView {
   /** 状态版本号（与 WeatherState.revision 一致） */
   revision: number;
+  /** 设置版本（设置变化时不进 WeatherState.revision，用这个键判断是否需要刷新设置页） */
+  settingsKey: string;
   // 主页面浮窗
   widgetIcon: WeatherIconKind;
   widgetTemp: string;
   widgetDesc: string;
+  /**
+   * 浮窗统一内容区里的本地天气提示：浮窗会把它与天气主体放在同一显示区域交替展示。
+   * 空数组 = 只静态显示天气主体；有 1 条时在天气主体与该提醒间交替；多条时依次轮播。
+   * 这些提示是插件根据现有天气数值做的本地判断，不是官方气象预警。
+   */
+  widgetHints: string[];
+  /** 浮窗右上角状态徽标（例如「缓存」）；空字符串不显示任何徽标 */
+  widgetBadge: string;
   // 主天气卡
   heroIcon: WeatherIconKind;
   heroTempText: string;
@@ -51,10 +134,96 @@ export interface WeatherView {
   // 底部信息
   sourceText: string;
   updatedText: string;
+  // 分页数据（未来 / 趋势 / 空气 / 设置）
+  /** 无数据时的占位说明（加载中 / 暂不可用） */
+  emptyText: string;
+  days: DayView[];
+  air: AirView;
+  settings: SettingsView;
 }
 
 const SOURCE_TEXT = "数据来源：Open-Meteo";
-const EMPTY_TEMP = "--°";
+const EMPTY_TEMP = "--°C";
+
+/**
+ * 浮窗温度提示阈值（本地启发式，不是官方气象预警）：
+ *   - 体感温度（缺失时用当前气温）< 12°C → 今天较冷
+ *   - 体感温度 ≥ 26°C → 今天较热
+ * 与 analysis.ts 的体感分档边界一致（<12 偏冷 / ≥26 偏热）。
+ */
+export const WIDGET_COLD_FEELS = 12;
+export const WIDGET_HOT_FEELS = 26;
+/** 浮窗降雨提示阈值：当天累计降水 ≥ 0.1mm，或任一降水概率 ≥ 50% */
+export const WIDGET_RAIN_MM = 0.1;
+export const WIDGET_RAIN_PROBABILITY = 50;
+
+/** 浮窗只展示 1–2 个汉字的天气描述（完整描述仍在详情 Modal 里） */
+export function shortWeatherText(icon: WeatherIconKind): string {
+  switch (icon) {
+    case "clear":
+      return "晴";
+    case "partly":
+    case "cloudy":
+      return "多云";
+    case "overcast":
+      return "阴";
+    case "fog":
+      return "雾";
+    case "rain":
+      return "雨";
+    case "heavy-rain":
+      return "大雨";
+    case "snow":
+      return "雪";
+    case "thunder":
+      return "雷雨";
+    default:
+      return "未知";
+  }
+}
+
+function isFiniteNumber(value: number | null): value is number {
+  return value !== null && Number.isFinite(value);
+}
+
+/** 当天是否有降雨依据（只看现有快照的降水字段，缺失时不猜测） */
+function hasRainToday(snapshot: WeatherSnapshot): boolean {
+  const today = snapshot.daily.length > 0 ? snapshot.daily[0] : null;
+  if (today) {
+    if (isFiniteNumber(today.precipSum) && today.precipSum >= WIDGET_RAIN_MM) return true;
+    if (
+      isFiniteNumber(today.precipProbabilityMax) &&
+      today.precipProbabilityMax >= WIDGET_RAIN_PROBABILITY
+    ) {
+      return true;
+    }
+  }
+  for (const point of snapshot.hourly) {
+    if (
+      isFiniteNumber(point.precipProbability) &&
+      point.precipProbability >= WIDGET_RAIN_PROBABILITY
+    ) {
+      return true;
+    }
+    if (isFiniteNumber(point.precipMm) && point.precipMm > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * 浮窗轮播提示：仅依据现有天气数据计算，不引用、不虚构任何官方预警。
+ * 顺序固定（温度在前、降雨在后），单条时静态展示，多条时由 widget.ts 轮播。
+ */
+export function widgetHintsForSnapshot(snapshot: WeatherSnapshot): string[] {
+  const hints: string[] = [];
+  const feels = snapshot.apparentTemperature ?? snapshot.temperature;
+  if (isFiniteNumber(feels)) {
+    if (feels < WIDGET_COLD_FEELS) hints.push("今天较冷");
+    else if (feels >= WIDGET_HOT_FEELS) hints.push("今天较热");
+  }
+  if (hasRainToday(snapshot)) hints.push("今天有雨");
+  return hints;
+}
 
 function hourLabel(point: HourlyPoint, index: number): string {
   if (index === 0) return "现在";
@@ -92,7 +261,13 @@ function formatUpdatedAt(iso: string, timezone: string): string {
 function placeholderHours(): HourView[] {
   const list: HourView[] = [];
   for (let i = 0; i < 6; i += 1) {
-    list.push({ label: i === 0 ? "现在" : "—", tempText: "—", icon: "unknown", temperature: null });
+    list.push({
+      label: i === 0 ? "现在" : "—",
+      tempText: "—",
+      icon: "unknown",
+      temperature: null,
+      precipProbability: null,
+    });
   }
   return list;
 }
@@ -100,16 +275,184 @@ function placeholderHours(): HourView[] {
 function hoursFromSnapshot(state: WeatherState): HourView[] {
   const snapshot = state.snapshot;
   if (!snapshot) return placeholderHours();
-  const list: HourView[] = snapshot.hourly.slice(0, 6).map((point, index) => ({
+  const list = snapshot.hourly.slice(0, 6).map((point, index) => ({
     label: hourLabel(point, index),
     tempText: fmtTemp(point.temperature),
     icon: point.icon,
     temperature: point.temperature,
+    precipProbability: point.precipProbability,
   }));
   while (list.length < 6) {
-    list.push({ label: "—", tempText: "—", icon: "unknown", temperature: null });
+    list.push({
+      label: "—",
+      tempText: "—",
+      icon: "unknown",
+      temperature: null,
+      precipProbability: null,
+    });
   }
   return list;
+}
+
+// ---------------------------------------------------------------------------
+// 分页数据：未来 / 趋势 / 空气 / 设置
+// ---------------------------------------------------------------------------
+
+const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+interface DateParts {
+  year: number;
+  month: number;
+  day: number;
+}
+
+function parseDateText(date: string): DateParts | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return null;
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+}
+
+function dateKeyOf(parts: DateParts): string {
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+
+/** 以地点本地日期（observedAt 前 10 位）为「今天」，推导明天；解析失败返回空串 */
+function dayKeys(observedAt: string): { today: string; tomorrow: string } {
+  const today = /^\d{4}-\d{2}-\d{2}/.test(observedAt) ? observedAt.slice(0, 10) : "";
+  if (!today) return { today: "", tomorrow: "" };
+  const parts = parseDateText(today);
+  if (!parts) return { today: "", tomorrow: "" };
+  const next = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1));
+  return {
+    today,
+    tomorrow: dateKeyOf({
+      year: next.getUTCFullYear(),
+      month: next.getUTCMonth() + 1,
+      day: next.getUTCDate(),
+    }),
+  };
+}
+
+function dayViewOf(
+  point: DailyPoint,
+  index: number,
+  todayKey: string,
+  tomorrowKey: string,
+): DayView {
+  const parts = parseDateText(point.date);
+  let weekday = "—";
+  if (parts) {
+    const day = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+    weekday = WEEKDAY_NAMES[day] ?? "—";
+  }
+  const isToday = todayKey ? point.date === todayKey : index === 0;
+  const isTomorrow = tomorrowKey !== "" && point.date === tomorrowKey;
+  const prob = point.precipProbabilityMax;
+  return {
+    dateText: parts ? `${parts.month}月${parts.day}日` : "—",
+    tagText: isToday ? "今天" : isTomorrow ? "明天" : weekday,
+    isToday,
+    icon: point.icon,
+    text: weatherCodeText(point.code),
+    min: point.min,
+    max: point.max,
+    minText: fmtTemp(point.min),
+    maxText: fmtTemp(point.max),
+    precipProbability: prob,
+    precipText: prob === null || !Number.isFinite(prob) ? "—" : `降水 ${Math.round(prob)}%`,
+  };
+}
+
+function daysFromSnapshot(snapshot: WeatherSnapshot | null): DayView[] {
+  if (!snapshot) return [];
+  const keys = dayKeys(snapshot.observedAt);
+  return snapshot.daily.map((point, index) => dayViewOf(point, index, keys.today, keys.tomorrow));
+}
+
+export function aqiLevelOf(aqi: number | null): AqiLevel {
+  if (aqi === null || !Number.isFinite(aqi) || aqi < 0) return "unknown";
+  if (aqi <= 50) return "great";
+  if (aqi <= 100) return "good";
+  if (aqi <= 150) return "light";
+  if (aqi <= 200) return "medium";
+  if (aqi <= 300) return "heavy";
+  return "severe";
+}
+
+const POLLUTANT_DEFS: ReadonlyArray<{
+  key: keyof Pick<AirQuality, "pm25" | "pm10" | "o3" | "no2" | "so2" | "co">;
+  name: string;
+}> = [
+  { key: "pm25", name: "PM2.5" },
+  { key: "pm10", name: "PM10" },
+  { key: "o3", name: "O₃" },
+  { key: "no2", name: "NO₂" },
+  { key: "so2", name: "SO₂" },
+  { key: "co", name: "CO" },
+];
+
+function pollutantText(value: number | null | undefined): string {
+  // 旧缓存快照可能没有新增污染物字段（undefined）→ 与缺失一样显示「—」，不显示 0
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return fmtNumber(value);
+}
+
+function airViewOf(air: AirQuality | null): AirView {
+  if (!air) {
+    return {
+      available: false,
+      aqi: null,
+      aqiText: "—",
+      category: "暂无数据",
+      level: "unknown",
+      primaryText: "—",
+      pollutants: POLLUTANT_DEFS.map((def) => ({ key: def.key, name: def.name, valueText: "—" })),
+    };
+  }
+  const primary = primaryPollutantOf(air.pm25, air.pm10);
+  return {
+    available: true,
+    aqi: air.aqi,
+    aqiText: fmtNumber(air.aqi),
+    category: air.category,
+    level: aqiLevelOf(air.aqi),
+    primaryText: primary === null ? "—" : primary,
+    pollutants: POLLUTANT_DEFS.map((def) => ({
+      key: def.key,
+      name: def.name,
+      valueText: pollutantText(air[def.key]),
+    })),
+  };
+}
+
+function settingsViewOf(
+  settings: WeatherSettings,
+  state: WeatherState,
+  snapshot: WeatherSnapshot | null,
+): SettingsView {
+  const fromCache = state.source === "cache";
+  let updatedText = "—";
+  let dataStateText = "加载中";
+  if (snapshot) {
+    updatedText =
+      formatUpdatedAt(snapshot.fetchedAt, snapshot.location.timezone) + (fromCache ? "（缓存）" : "");
+    dataStateText = fromCache ? "缓存数据" : "实时数据";
+  } else if (state.phase === "error") {
+    dataStateText = "暂不可用";
+  }
+  return {
+    refreshMinutes: settings.refreshMinutes,
+    refreshOptions: REFRESH_MINUTE_OPTIONS.map((minutes) => ({
+      minutes,
+      label: `${minutes} 分钟`,
+      selected: minutes === settings.refreshMinutes,
+    })),
+    widgetReminders: settings.widgetReminders,
+    locationText: snapshot?.location.city || DEFAULT_LOCATION.city,
+    sourceText: SOURCE_TEXT,
+    updatedText,
+    dataStateText,
+  };
 }
 
 function summaryHtml(state: WeatherState, analysis: WeatherAnalysis | null): string {
@@ -126,18 +469,28 @@ function summaryHtml(state: WeatherState, analysis: WeatherAnalysis | null): str
   return `${escapeHtml(analysis.comfort)}，<br>${escapeHtml(analysis.outlook)}`;
 }
 
-/** 主入口：把天气状态转成界面文本 */
-export function buildWeatherView(state: WeatherState): WeatherView {
+/** 主入口：把天气状态 + 设置转成界面文本 */
+export function buildWeatherView(
+  state: WeatherState,
+  settings: WeatherSettings = DEFAULT_SETTINGS,
+): WeatherView {
   const snapshot = state.snapshot;
   const analysis = snapshot ? analyzeWeather(snapshot) : null;
+  const settingsView = settingsViewOf(settings, state, snapshot);
+  const settingsKey = settingsKeyOf(settings);
+  const emptyText =
+    state.phase === "error" ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…";
 
   if (!snapshot || !analysis) {
     const unavailable = state.phase === "error";
     return {
       revision: state.revision,
+      settingsKey,
       widgetIcon: "unknown",
       widgetTemp: EMPTY_TEMP,
       widgetDesc: unavailable ? "天气暂不可用" : "加载中",
+      widgetHints: [],
+      widgetBadge: "",
       heroIcon: "unknown",
       heroTempText: "—",
       heroPill: unavailable ? "暂不可用" : "加载中",
@@ -155,18 +508,25 @@ export function buildWeatherView(state: WeatherState): WeatherView {
       detailAir: "—",
       sourceText: SOURCE_TEXT,
       updatedText: "更新时间：—",
+      emptyText,
+      days: [],
+      air: airViewOf(null),
+      settings: settingsView,
     };
   }
 
   const today = snapshot.daily.length > 0 ? snapshot.daily[0] : null;
   const fromCache = state.source === "cache";
-  const widgetDesc = fromCache ? `${snapshot.text} · 缓存` : snapshot.text;
 
   return {
     revision: state.revision,
+    settingsKey,
     widgetIcon: snapshot.icon,
-    widgetTemp: snapshot.temperature === null ? EMPTY_TEMP : `${fmtNumber(snapshot.temperature)}°`,
-    widgetDesc,
+    widgetTemp:
+      snapshot.temperature === null ? EMPTY_TEMP : `${fmtNumber(snapshot.temperature)}°C`,
+    widgetDesc: shortWeatherText(snapshot.icon),
+    widgetHints: settings.widgetReminders ? widgetHintsForSnapshot(snapshot) : [],
+    widgetBadge: fromCache ? "缓存" : "",
     heroIcon: snapshot.icon,
     heroTempText: fmtNumber(snapshot.temperature),
     heroPill: snapshot.text,
@@ -186,5 +546,9 @@ export function buildWeatherView(state: WeatherState): WeatherView {
     updatedText:
       `更新时间：${formatUpdatedAt(snapshot.fetchedAt, snapshot.location.timezone)}` +
       (fromCache ? "（缓存）" : ""),
+    emptyText,
+    days: daysFromSnapshot(snapshot),
+    air: airViewOf(snapshot.air),
+    settings: settingsView,
   };
 }

@@ -31,7 +31,8 @@ export type JsonResult = { ok: true; value: unknown } | { ok: false; reason: str
 export type HttpJson = (url: string, timeoutMs?: number) => Promise<JsonResult>;
 
 export const REQUEST_TIMEOUT_MS = 15000;
-export const FORECAST_DAYS = 3;
+/** 每日预报天数（「未来」页面按天展示；Open-Meteo 的每日接口直接支持 7 天） */
+export const FORECAST_DAYS = 7;
 export const HOURLY_COUNT = 6;
 
 /** 默认位置：海口美兰区（与宿主内置天气插件的默认值一致） */
@@ -97,12 +98,12 @@ export function buildForecastUrl(location: WeatherLocation): string {
   return `${FORECAST_BASE}/v1/forecast?${query}`;
 }
 
-/** 空气质量请求（PM2.5 / PM10 当前值） */
+/** 空气质量请求（PM2.5 / PM10 用于计算 AQI；O₃ / NO₂ / SO₂ / CO 只做展示） */
 export function buildAirQualityUrl(location: WeatherLocation): string {
   const query = [
     `latitude=${encodeURIComponent(location.latitude)}`,
     `longitude=${encodeURIComponent(location.longitude)}`,
-    "current=pm2_5,pm10",
+    "current=pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide",
     `timezone=${encodeURIComponent(safeTimezone(location.timezone))}`,
   ].join("&");
   return `${AIR_QUALITY_BASE}/v1/air-quality?${query}`;
@@ -249,7 +250,16 @@ export function parseAirQuality(payload: unknown): AirQuality | null {
     const pm10 = toFiniteNumber(current.pm10);
     const aqi = computeChinaAqi(pm25, pm10);
     if (aqi === null) return null;
-    return { aqi, category: aqiCategory(aqi), pm25, pm10 };
+    return {
+      aqi,
+      category: aqiCategory(aqi),
+      pm25,
+      pm10,
+      o3: toFiniteNumber(current.ozone),
+      no2: toFiniteNumber(current.nitrogen_dioxide),
+      so2: toFiniteNumber(current.sulphur_dioxide),
+      co: toFiniteNumber(current.carbon_monoxide),
+    };
   } catch {
     return null;
   }

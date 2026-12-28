@@ -86,6 +86,33 @@ function currentWidget(env) {
   return list.length > 0 ? list[list.length - 1] : null;
 }
 
+/** 跟踪 setInterval / clearInterval，用来断言浮窗轮播定时器数量（不叠加、可清理） */
+function trackIntervals() {
+  const originalSetInterval = global.setInterval;
+  const originalClearInterval = global.clearInterval;
+  const active = new Map();
+  global.setInterval = (handler, timeout, ...args) => {
+    const handle = originalSetInterval(handler, timeout, ...args);
+    active.set(handle, { ms: Number(timeout), handler, args });
+    return handle;
+  };
+  global.clearInterval = (handle) => {
+    active.delete(handle);
+    return originalClearInterval(handle);
+  };
+  return {
+    active(ms) {
+      return [...active.values()].filter((item) => item.ms === ms);
+    },
+    restore() {
+      for (const handle of [...active.keys()]) originalClearInterval(handle);
+      active.clear();
+      global.setInterval = originalSetInterval;
+      global.clearInterval = originalClearInterval;
+    },
+  };
+}
+
 const tests = [];
 function test(name, fn) {
   tests.push({ name, fn });
@@ -392,6 +419,497 @@ test("destroy 清理订阅 / 节点 / Modal / 定时器", async () => {
     await flutter(50);
     assert.equal(widgetsOf(env).filter((w) => !w.removed).length, 0);
   } finally {
+    restore();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 5. 浮窗内容轮播（同一内容区：天气主体 ↔ 提醒；fade；不重复定时器；reload/destroy 清理）
+// ---------------------------------------------------------------------------
+
+test("浮窗轮播：天气主体与提醒同一位置交替、默认恢复、提示变化时重启/停止", async () => {
+  const env = createFakeAnno();
+  const payload = JSON.parse(forecastBody());
+  const restore = mockHttps((url) =>
+    url.includes("air-quality")
+      ? { status: 200, body: AIR_BODY }
+      : { status: 200, body: JSON.stringify(payload) },
+  );
+  const timers = trackIntervals();
+  const plugin = loadPlugin();
+  const mainModule = require(path.join(ARTIFACT_DIR, "main.js"));
+  const { WIDGET_CAROUSEL_INTERVAL_MS } = require(path.join(ARTIFACT_DIR, "ui", "widget.js"));
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
+    const widget = currentWidget(env);
+    await waitFor(() => widget.innerHTML.includes("15°C"), 2000, "数据就绪");
+
+    // 默认数据：体感 10.9（今天较冷）+ 当天有雨 → 天气主体 + 两条提醒
+    assert.ok(widget.innerHTML.includes("aw-slide--weather aw-slide--visible"));
+    assert.ok(widget.innerHTML.includes("aw-desc"));
+    assert.ok(widget.innerHTML.includes("15°C"));
+    assert.ok(widget.innerHTML.includes("多云"));
+    assert.equal(
+      widget.innerHTML.includes("aw-slide--reminder aw-slide--visible"),
+      false,
+      "初始只显示天气主体",
+    );
+    assert.ok((widget.attrs.get("aria-label") || "").includes("今天有雨"));
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1, "提醒存在时应启动一个轮播定时器");
+
+    // tick 1：天气主体 → 今天较冷（同一内容区 fade 双层）；根节点和 click 监听不变
+    timers.active(WIDGET_CAROUSEL_INTERVAL_MS)[0].handler();
+    await waitFor(
+      () =>
+        widget.innerHTML.includes("aw-slide--reminder aw-slide--enter") &&
+        widget.innerHTML.includes("今天较冷"),
+      2000,
+      "天气主体 → 提醒 1",
+    );
+    assert.ok(widget.innerHTML.includes("aw-slide--weather aw-slide--leave"));
+    assert.ok(widget.innerHTML.includes("aw-reminder--cold"));
+    assert.ok(widget.innerHTML.includes("aw-reminder-icon"));
+    assert.ok(widget.innerHTML.includes("aw-reminder-text"));
+    assert.equal(widget.listenerEvents.length, 1, "轮播不重建根节点、不重复绑定 click");
+
+    // 提醒集合不变的数据刷新：不叠加定时器，并保留当前轮播位置（仍在提醒 1）
+    payload.current.temperature_2m = 21.4;
+    await mainModule.__internals.refresh("test");
+    await flutter(50);
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1, "轮播定时器不应叠加");
+    assert.ok(widget.innerHTML.includes("今天较冷"), "提醒集合不变时保留当前轮播位置");
+    assert.equal(widget.innerHTML.includes("aw-slide--enter"), false, "普通刷新不播放切换动画");
+    assert.equal(
+      widget.innerHTML.includes("aw-slide--weather aw-slide--visible"),
+      false,
+      "当前不在天气主体，不显示温度",
+    );
+
+    // tick 2：今天较冷 → 今天有雨
+    timers.active(WIDGET_CAROUSEL_INTERVAL_MS)[0].handler();
+    await waitFor(
+      () =>
+        widget.innerHTML.includes("aw-slide--reminder aw-slide--enter") &&
+        widget.innerHTML.includes("今天有雨"),
+      2000,
+      "提醒 1 → 提醒 2",
+    );
+    assert.ok(widget.innerHTML.includes("aw-reminder--rain"));
+
+    // tick 3：今天有雨 → 恢复天气主体（并且拿到刷新后的温度）
+    timers.active(WIDGET_CAROUSEL_INTERVAL_MS)[0].handler();
+    await waitFor(
+      () =>
+        widget.innerHTML.includes("aw-slide--weather aw-slide--enter") &&
+        widget.innerHTML.includes("21°C") &&
+        widget.innerHTML.includes("多云"),
+      2000,
+      "恢复天气主体",
+    );
+
+    // 提醒变成只有一条（较热、无雨）：仍应在天气主体与该提醒之间交替
+    payload.current.apparent_temperature = 30.2;
+    payload.hourly.precipitation_probability = [0, 0, 0, 0, 0, 0, 0, 0];
+    payload.hourly.precipitation = [0, 0, 0, 0, 0, 0, 0, 0];
+    payload.daily.precipitation_sum = [0, 0, 0];
+    payload.daily.precipitation_probability_max = [0, 0, 0];
+    await mainModule.__internals.refresh("test");
+    await waitFor(
+      () => widget.innerHTML.includes("aw-slide--weather aw-slide--visible"),
+      2000,
+      "提醒集合变化后回到天气主体",
+    );
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1, "单条提醒也轮播");
+    timers.active(WIDGET_CAROUSEL_INTERVAL_MS)[0].handler();
+    await waitFor(
+      () =>
+        widget.innerHTML.includes("aw-slide--reminder aw-slide--enter") &&
+        widget.innerHTML.includes("今天较热"),
+      2000,
+      "单条提醒轮播",
+    );
+    assert.ok(widget.innerHTML.includes("aw-reminder--hot"));
+
+    // 普通天气（无提醒）：停止轮播，固定显示天气主体
+    payload.current.apparent_temperature = 18.5;
+    await mainModule.__internals.refresh("test");
+    await waitFor(
+      () => widget.innerHTML.includes("aw-slide--weather aw-slide--visible"),
+      2000,
+      "无提醒静态天气主体",
+    );
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 0, "无提醒时停止轮播");
+    assert.equal(widget.innerHTML.includes("今天较热"), false);
+
+    await plugin.destroy();
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 0);
+  } finally {
+    await plugin.destroy();
+    restore();
+    timers.restore();
+  }
+});
+
+test("浮窗轮播：单条提醒在天气主体与提醒间交替；无提醒不启动定时器", async () => {
+  const env = createFakeAnno();
+  const payload = JSON.parse(forecastBody());
+  payload.current.apparent_temperature = 9.5; // 单条「今天较冷」
+  payload.hourly.precipitation_probability = [0, 0, 0, 0, 0, 0, 0, 0];
+  payload.hourly.precipitation = [0, 0, 0, 0, 0, 0, 0, 0];
+  payload.daily.precipitation_sum = [0, 0, 0];
+  payload.daily.precipitation_probability_max = [0, 0, 0];
+  const restore = mockHttps((url) =>
+    url.includes("air-quality")
+      ? { status: 200, body: AIR_BODY }
+      : { status: 200, body: JSON.stringify(payload) },
+  );
+  const timers = trackIntervals();
+  const plugin = loadPlugin();
+  const mainModule = require(path.join(ARTIFACT_DIR, "main.js"));
+  const { WIDGET_CAROUSEL_INTERVAL_MS } = require(path.join(ARTIFACT_DIR, "ui", "widget.js"));
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
+    const widget = currentWidget(env);
+    await waitFor(() => widget.innerHTML.includes("15°C"), 2000, "数据就绪");
+    assert.ok(widget.innerHTML.includes("aw-slide--weather aw-slide--visible"));
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1, "单条提醒也应轮播");
+
+    // tick 1：天气主体 → 今天较冷
+    timers.active(WIDGET_CAROUSEL_INTERVAL_MS)[0].handler();
+    await waitFor(
+      () =>
+        widget.innerHTML.includes("aw-slide--reminder aw-slide--enter") &&
+        widget.innerHTML.includes("今天较冷"),
+      2000,
+      "单条提醒显示",
+    );
+
+    // tick 2：今天较冷 → 默认天气主体必须周期性恢复
+    timers.active(WIDGET_CAROUSEL_INTERVAL_MS)[0].handler();
+    await waitFor(
+      () => widget.innerHTML.includes("aw-slide--weather aw-slide--enter"),
+      2000,
+      "单条提醒后恢复天气主体",
+    );
+
+    // 变成普通天气（不冷/不热/无雨）→ 只显示天气主体，不再轮播
+    payload.current.apparent_temperature = 18.5;
+    await mainModule.__internals.refresh("test");
+    await waitFor(
+      () => widget.innerHTML.includes("aw-slide--weather aw-slide--visible"),
+      2000,
+      "普通天气静态展示",
+    );
+    assert.ok(widget.innerHTML.includes("aw-desc"));
+    assert.ok(widget.innerHTML.includes("aw-temp"));
+    assert.equal(widget.innerHTML.includes("今天较冷"), false);
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 0);
+  } finally {
+    await plugin.destroy();
+    restore();
+    timers.restore();
+  }
+});
+
+test("浮窗轮播：页面 reload 停掉旧定时器，新挂载只启动一个新的；destroy 后归零", async () => {
+  const env = createFakeAnno();
+  const restore = mockHttps(okHttp());
+  const timers = trackIntervals();
+  const plugin = loadPlugin();
+  const { WIDGET_CAROUSEL_INTERVAL_MS } = require(path.join(ARTIFACT_DIR, "ui", "widget.js"));
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "首次挂载");
+    const first = currentWidget(env);
+    await waitFor(() => first.innerHTML.includes("15°C"), 2000, "数据就绪");
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1);
+
+    env.emit("webview:reloaded", { url: "http://localhost/anno?reload=1" });
+    env.makeNotReady();
+    env.readyState.sessionId = "session-2";
+    await flutter(30);
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 0, "reload 应停止旧轮播定时器");
+
+    env.makeReady({ sessionId: "session-2" });
+    await waitFor(
+      () =>
+        widgetsOf(env).filter((w) => !w.removed).length === 1 &&
+        currentWidget(env) !== first &&
+        currentWidget(env).innerHTML.includes("15°C"),
+      2000,
+      "reload 后重新挂载",
+    );
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1, "新挂载只有一个轮播定时器");
+
+    await plugin.destroy();
+    assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 0, "destroy 清空轮播定时器");
+  } finally {
+    await plugin.destroy();
+    restore();
+    timers.restore();
+  }
+});
+
+test("浮窗提醒图标映射与配色（冷 / 热 / 雨 / 风）", () => {
+  const widgetModule = require(path.join(ARTIFACT_DIR, "ui", "widget.js"));
+  const base = {
+    revision: 0,
+    widgetIcon: "unknown",
+    widgetTemp: "11°C",
+    widgetDesc: "阴",
+    widgetHints: [],
+    widgetBadge: "",
+  };
+  const cases = [
+    { text: "今天较冷", kind: "cold", color: "#3b82f6" },
+    { text: "今天较热", kind: "hot", color: "#f97316" },
+    { text: "今天有雨", kind: "rain", color: "#3b82f6" },
+    { text: "今天风大", kind: "wind", color: "#64748b" },
+  ];
+  for (const item of cases) {
+    const html = widgetModule.widgetHtml(
+      { ...base, widgetHints: [item.text] },
+      { slideIndex: 1 },
+    );
+    assert.ok(html.includes(`aw-reminder--${item.kind}`), `${item.text} 图标类型`);
+    assert.ok(html.includes("aw-reminder-icon"));
+    assert.ok(html.includes("aw-reminder-text"));
+    assert.ok(html.includes(item.text));
+    assert.ok(widgetModule.WIDGET_CSS.includes(item.color), `${item.text} 图标颜色`);
+  }
+  // 紧凑高度 + 天气描述蓝色 / 温度深色区分
+  assert.ok(widgetModule.WIDGET_CSS.includes("height: 64px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("color: #3b82f6"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("color: #202124"));
+  // 右上角定位 + 宽度自适应（内容测量层 / 最大宽度上限）
+  assert.ok(widgetModule.WIDGET_CSS.includes("right: 14px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("left: auto"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("width: max-content"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("max-width: min(240px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("aw-slide--sizer"));
+});
+
+// ---------------------------------------------------------------------------
+// 6. 详情 Modal 分页：导航切换 / 页面内容 / 标题同步
+// ---------------------------------------------------------------------------
+
+test("Modal 分页：导航文案「空气」、切换只切 class（不重建 DOM）、标题同步", async () => {
+  const env = createFakeAnno();
+  const restore = mockHttps(okHttp());
+  const plugin = loadPlugin();
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
+    const widget = currentWidget(env);
+    await waitFor(() => widget.innerHTML.includes("15°"), 2000, "数据就绪");
+    widget.listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      () => env.modals.created.length === 1 && env.modals.created[0].visible,
+      2000,
+      "Modal 打开",
+    );
+    const modal = env.modals.created[0];
+    const container = modal.container;
+    const tabs = container.stubs(".tab");
+    assert.equal(tabs.length, 5, "应有 5 个导航标签");
+    assert.equal(container.stub(".tab--air span").textContent, "空气", "导航文案统一为 空气");
+
+    // 初始：今日页激活，四个分页隐藏
+    assert.equal(await tabs[0].hasClass("tab--active"), true);
+    assert.equal(modal.titles[modal.titles.length - 1], "天气 · 今日");
+    assert.equal(await container.stub(".hero").hasClass("awu-hidden"), false);
+    assert.equal(await container.stub('[data-page="future"]').hasClass("awu-page--visible"), false);
+
+    // 分页内容已按真实数据渲染（今日页句柄之外的分页用 innerHTML）
+    assert.ok(container.stub('[data-page="future"]').innerHTML.includes("awu-day"));
+    assert.ok(container.stub('[data-page="future"]').innerHTML.includes("未来"));
+    assert.ok(container.stub('[data-page="trend"]').innerHTML.includes("awu-chart__svg"));
+    assert.ok(container.stub('[data-page="air"]').innerHTML.includes("awu-pollutant"));
+    const hostDiv = container.created.find((el) => el.tag === "div");
+    assert.ok(hostDiv.innerHTML.includes('data-page="future"'), "分页标记已插入负责人 HTML");
+    assert.ok(hostDiv.innerHTML.includes('data-page="setting"'));
+    assert.ok(hostDiv.innerHTML.includes('data-setting="refresh"'), "设置页静态控件已渲染");
+    assert.ok(hostDiv.innerHTML.includes('data-setting="reminders"'));
+    assert.ok(hostDiv.innerHTML.includes('data-value="10"'));
+
+    const createdBefore = container.created.length;
+    const textsBefore = container.stub(".hero__temp").innerHTML;
+
+    // 点击「未来」标签
+    tabs[1].listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      async () => (await container.stub('[data-page="future"]').hasClass("awu-page--visible")) === true,
+      2000,
+      "切到未来页",
+    );
+    assert.equal(await tabs[1].hasClass("tab--active"), true);
+    assert.equal(await tabs[0].hasClass("tab--active"), false);
+    assert.equal(await container.stub(".hero").hasClass("awu-hidden"), true);
+    assert.equal(await container.stub(".details").hasClass("awu-hidden"), true);
+    assert.equal(modal.titles[modal.titles.length - 1], "天气 · 未来");
+
+    // 再点「空气」：只切 class / 标题，不重建 DOM
+    tabs[3].listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      async () => (await container.stub('[data-page="air"]').hasClass("awu-page--visible")) === true,
+      2000,
+      "切到空气页",
+    );
+    assert.equal(await container.stub('[data-page="future"]').hasClass("awu-page--visible"), false);
+    assert.equal(modal.titles[modal.titles.length - 1], "天气 · 空气");
+    assert.equal(container.created.length, createdBefore, "分页切换不应重建 DOM");
+    assert.equal(container.stub(".hero__temp").innerHTML, textsBefore);
+
+    // 切回今日：今日页四个 section 恢复显示，分页隐藏
+    tabs[0].listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      async () => (await container.stub(".hero").hasClass("awu-hidden")) === false,
+      2000,
+      "切回今日页",
+    );
+    assert.equal(await container.stub('[data-page="air"]').hasClass("awu-page--visible"), false);
+    assert.equal(modal.titles[modal.titles.length - 1], "天气 · 今日");
+  } finally {
+    await plugin.destroy();
+    restore();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. 设置页：保存 / 生效 / 回显
+// ---------------------------------------------------------------------------
+
+test("设置页：点击按钮 → 立即保存 anno.storage、刷新间隔生效、浮窗提醒关闭", async () => {
+  const env = createFakeAnno();
+  const restore = mockHttps(okHttp());
+  const plugin = loadPlugin();
+  const timers = trackIntervals();
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
+    const widget = currentWidget(env);
+    await waitFor(() => widget.innerHTML.includes("15°"), 2000, "数据就绪");
+    assert.ok(widget.innerHTML.includes("今天较冷"), "默认开启浮窗提醒（体感 10.9 → 今天较冷）");
+    assert.equal(timers.active(10 * 60 * 1000).length, 1, "默认 10 分钟刷新定时器");
+
+    widget.listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      () => env.modals.created.length === 1 && env.modals.created[0].visible,
+      2000,
+      "Modal 打开",
+    );
+    const container = env.modals.created[0].container;
+    // 默认回显：10 分钟 + 开启
+    assert.equal(
+      await container.stub('[data-setting="refresh"][data-value="10"]').hasClass("awu-seg__btn--active"),
+      true,
+    );
+    assert.equal(
+      await container.stub('[data-setting="reminders"][data-value="on"]').hasClass("awu-seg__btn--active"),
+      true,
+    );
+    assert.equal(container.stub(".awu-setting__location").textContent, "海口美兰区");
+    assert.equal(container.stub(".awu-setting__state").textContent, "实时数据");
+
+    // 改刷新间隔：30 分钟
+    const refresh30 = container.stub('[data-setting="refresh"][data-value="30"]');
+    assert.equal(refresh30.listenerEvents.length, 1);
+    refresh30.listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      () => env.storageData.get("weather.settings.v1")?.refreshMinutes === 30,
+      2000,
+      "保存 30 分钟",
+    );
+    await waitFor(
+      async () => (await refresh30.hasClass("awu-seg__btn--active")) === true,
+      2000,
+      "设置页回显 30 分钟",
+    );
+    assert.equal(
+      await container.stub('[data-setting="refresh"][data-value="10"]').hasClass("awu-seg__btn--active"),
+      false,
+    );
+    assert.equal(timers.active(30 * 60 * 1000).length, 1, "刷新定时器改为 30 分钟");
+    assert.equal(timers.active(10 * 60 * 1000).length, 0, "旧 10 分钟定时器已清理");
+    assert.ok(env.logs.some((l) => l.message.includes("天气更新间隔已调整为 30 分钟")));
+
+    // 关闭浮窗提醒：立即写入存储，浮窗立即只剩天气主体
+    const remindersOff = container.stub('[data-setting="reminders"][data-value="off"]');
+    remindersOff.listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      () => env.storageData.get("weather.settings.v1")?.widgetReminders === false,
+      2000,
+      "保存关闭提醒",
+    );
+    await waitFor(
+      async () => (await remindersOff.hasClass("awu-seg__btn--active")) === true,
+      2000,
+      "设置页回显关闭提醒",
+    );
+    await waitFor(() => !widget.innerHTML.includes("今天较冷"), 2000, "浮窗移除提醒内容");
+    assert.equal(widget.innerHTML.includes("aw-reminder"), false);
+    assert.equal(
+      (widget.attrs.get("aria-label") || "").includes("今天"),
+      false,
+      "浮窗无障碍标签同步去掉提醒",
+    );
+    assert.ok(env.logs.some((l) => l.message.includes("浮窗天气提醒已关闭")));
+    assert.deepEqual(env.storageData.get("weather.settings.v1"), {
+      refreshMinutes: 30,
+      widgetReminders: false,
+    });
+  } finally {
+    timers.restore();
+    await plugin.destroy();
+    restore();
+  }
+});
+
+test("初始化时读取已保存设置：刷新间隔 30 分钟 + 浮窗提醒关闭（正确回显）", async () => {
+  const env = createFakeAnno();
+  env.storageData.set("weather.settings.v1", { refreshMinutes: 30, widgetReminders: false });
+  const restore = mockHttps(okHttp());
+  const plugin = loadPlugin();
+  const timers = trackIntervals();
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
+    const widget = currentWidget(env);
+    await waitFor(() => widget.innerHTML.includes("15°"), 2000, "数据就绪");
+    // 已保存设置立即生效：30 分钟定时器、浮窗不显示提醒
+    assert.equal(timers.active(30 * 60 * 1000).length, 1, "按已保存间隔启动定时刷新");
+    assert.equal(timers.active(10 * 60 * 1000).length, 0);
+    assert.equal(widget.innerHTML.includes("今天较冷"), false, "浮窗提醒已关闭");
+    assert.equal(widget.innerHTML.includes("aw-reminder"), false);
+
+    widget.listenerEvents[0].callback({ type: "click" });
+    await waitFor(
+      () => env.modals.created.length === 1 && env.modals.created[0].visible,
+      2000,
+      "Modal 打开",
+    );
+    const container = env.modals.created[0].container;
+    assert.equal(
+      await container.stub('[data-setting="refresh"][data-value="30"]').hasClass("awu-seg__btn--active"),
+      true,
+      "设置页回显 30 分钟",
+    );
+    assert.equal(
+      await container.stub('[data-setting="reminders"][data-value="off"]').hasClass("awu-seg__btn--active"),
+      true,
+      "设置页回显关闭提醒",
+    );
+  } finally {
+    timers.restore();
+    await plugin.destroy();
     restore();
   }
 });

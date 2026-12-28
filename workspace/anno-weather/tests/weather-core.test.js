@@ -24,6 +24,7 @@ const {
   windDirectionText,
   computeChinaAqi,
   aqiCategory,
+  primaryPollutantOf,
 } = artifactModule("weather/codes.js");
 const {
   buildForecastUrl,
@@ -32,9 +33,16 @@ const {
   parseAirQuality,
   fetchWeather,
   DEFAULT_LOCATION,
+  FORECAST_DAYS,
 } = artifactModule("weather/client.js");
 const { analyzeWeather } = artifactModule("weather/analysis.js");
-const { buildWeatherView } = artifactModule("ui/view.js");
+const {
+  buildWeatherView,
+  shortWeatherText,
+  widgetHintsForSnapshot,
+} = artifactModule("ui/view.js");
+const pages = artifactModule("ui/pages.js");
+const settingsModule = artifactModule("weather/settings.js");
 
 const tests = [];
 function test(name, fn) {
@@ -147,12 +155,39 @@ test("请求 URL 带齐参数并使用 HTTPS", () => {
   assert.ok(forecast.includes("current=temperature_2m"));
   assert.ok(forecast.includes("hourly=temperature_2m"));
   assert.ok(forecast.includes("daily=weather_code"));
-  assert.ok(forecast.includes("forecast_days=3"));
+  assert.ok(forecast.includes("forecast_days=7"));
   assert.ok(forecast.includes("timezone=Asia%2FShanghai"));
 
   const air = buildAirQualityUrl(DEFAULT_LOCATION);
   assert.match(air, /^https:\/\/air-quality-api\.open-meteo\.com\/v1\/air-quality\?/);
   assert.ok(air.includes("current=pm2_5,pm10"));
+  assert.ok(air.includes("ozone"));
+  assert.ok(air.includes("nitrogen_dioxide"));
+  assert.ok(air.includes("sulphur_dioxide"));
+  assert.ok(air.includes("carbon_monoxide"));
+});
+
+test("每日预报最多 7 天（FORECAST_DAYS=7，「未来」页按天展示）", () => {
+  assert.equal(FORECAST_DAYS, 7);
+  const payload = forecastPayload();
+  payload.daily.time = [
+    "2026-12-27",
+    "2026-12-28",
+    "2026-12-29",
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01",
+    "2027-01-02",
+  ];
+  payload.daily.weather_code = [2, 3, 51, 2, 3, 51, 61];
+  payload.daily.temperature_2m_max = [15.3, 21.5, 20.7, 22.1, 23.4, 24.2, 21.8];
+  payload.daily.temperature_2m_min = [13.2, 13.4, 16.9, 14.1, 15.2, 16.3, 17.4];
+  payload.daily.precipitation_sum = [1.3, 0, 0.3, 0, 0, 0.2, 1.1];
+  payload.daily.precipitation_probability_max = [70, 0, 16, 5, 0, 10, 45];
+  const snapshot = parseForecast(payload, DEFAULT_LOCATION, "2026-12-27T02:35:00.000Z");
+  assert.equal(snapshot.daily.length, 7);
+  assert.equal(snapshot.daily[6].date, "2027-01-02");
+  assert.equal(snapshot.daily[6].icon, "rain");
 });
 
 test("解析完整预报：当前值 / 逐小时（从当前小时起 6 个）/ 每日", () => {
@@ -204,12 +239,40 @@ test("完全无效的预报响应返回 null", () => {
 });
 
 test("解析空气质量：计算 AQI 与分级；缺字段返回 null", () => {
-  const air = parseAirQuality({ current: { pm2_5: 30.7, pm10: 34.6 } });
+  const air = parseAirQuality({
+    current: {
+      pm2_5: 30.7,
+      pm10: 34.6,
+      ozone: 96,
+      nitrogen_dioxide: 7.2,
+      sulphur_dioxide: 3.9,
+      carbon_monoxide: 338,
+    },
+  });
   assert.ok(air);
   assert.equal(air.aqi, 44);
   assert.equal(air.category, "优");
+  assert.equal(air.o3, 96);
+  assert.equal(air.no2, 7.2);
+  assert.equal(air.so2, 3.9);
+  assert.equal(air.co, 338);
+  // 污染物字段缺失 → null（界面显示「—」，不得当成 0）
+  const partial = parseAirQuality({ current: { pm2_5: 30.7, pm10: 34.6 } });
+  assert.ok(partial);
+  assert.equal(partial.o3, null);
+  assert.equal(partial.no2, null);
+  assert.equal(partial.so2, null);
+  assert.equal(partial.co, null);
   assert.equal(parseAirQuality({ current: { pm2_5: null, pm10: null } }), null);
   assert.equal(parseAirQuality(null), null);
+});
+
+test("首要污染物：按本版 AQI 口径（PM2.5 / PM10 分指数），AQI ≤ 50 为「无」", () => {
+  assert.equal(primaryPollutantOf(30.7, 34.6), "无");
+  assert.equal(primaryPollutantOf(100, 120), "PM2.5");
+  assert.equal(primaryPollutantOf(10, 200), "PM10");
+  assert.equal(primaryPollutantOf(80, null), "PM2.5");
+  assert.equal(primaryPollutantOf(null, null), null);
 });
 
 // ---------------------------------------------------------------------------
@@ -336,7 +399,9 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
     revision: 1,
   });
   assert.equal(viewInit.widgetDesc, "加载中");
-  assert.equal(viewInit.widgetTemp, "--°");
+  assert.equal(viewInit.widgetTemp, "--°C");
+  assert.deepEqual(viewInit.widgetHints, []);
+  assert.equal(viewInit.widgetBadge, "");
   assert.equal(viewInit.heroPill, "加载中");
   assert.equal(viewInit.hours.length, 6);
 
@@ -349,6 +414,8 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
     revision: 2,
   });
   assert.equal(viewError.widgetDesc, "天气暂不可用");
+  assert.equal(viewError.widgetTemp, "--°C");
+  assert.deepEqual(viewError.widgetHints, []);
   assert.equal(viewError.heroPill, "暂不可用");
   assert.ok(viewError.alertText.includes("暂不可用"));
   assert.equal(viewError.updatedText, "更新时间：—");
@@ -362,8 +429,11 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
     stale: false,
     revision: 3,
   });
-  assert.equal(viewReady.widgetTemp, "15°");
+  assert.equal(viewReady.widgetTemp, "15°C");
   assert.equal(viewReady.widgetDesc, "多云");
+  // 体感 10.9 < 12 且当天有降雨 → 两条提示（触发浮窗轮播）
+  assert.deepEqual(viewReady.widgetHints, ["今天较冷", "今天有雨"]);
+  assert.equal(viewReady.widgetBadge, "");
   assert.equal(viewReady.heroTempText, "15");
   assert.equal(viewReady.heroPill, "多云");
   assert.equal(viewReady.heroMeta, "体感 11° · 最高 15° · 最低 13°");
@@ -387,7 +457,9 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
     stale: true,
     revision: 4,
   });
-  assert.equal(viewCache.widgetDesc, "多云 · 缓存");
+  assert.equal(viewCache.widgetDesc, "多云");
+  assert.equal(viewCache.widgetBadge, "缓存");
+  assert.deepEqual(viewCache.widgetHints, ["今天较冷", "今天有雨"]);
   assert.ok(viewCache.updatedText.includes("（缓存）"));
   assert.ok(viewCache.heroSummaryHtml.includes("显示缓存数据"));
 
@@ -402,9 +474,404 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
     stale: false,
     revision: 5,
   });
-  assert.equal(viewIncomplete.widgetTemp, "--°");
+  assert.equal(viewIncomplete.widgetTemp, "--°C");
   assert.equal(viewIncomplete.heroTempText, "—");
   assert.ok(viewIncomplete.heroSummaryHtml.includes("数据不完整"));
+});
+
+test("视图：浮窗提示只依据现有数据计算（本地判断，非官方预警）", () => {
+  // 只有一条提示（较热）→ 不轮播
+  const hotPayload = forecastPayload();
+  hotPayload.current.apparent_temperature = 30.2;
+  hotPayload.hourly.precipitation_probability = [0, 0, 0, 0, 0, 0, 0, 0];
+  hotPayload.hourly.precipitation = [0, 0, 0, 0, 0, 0, 0, 0];
+  hotPayload.daily.precipitation_sum = [0, 0, 0];
+  hotPayload.daily.precipitation_probability_max = [0, 0, 0];
+  const hot = snapshotOf(hotPayload);
+  assert.deepEqual(widgetHintsForSnapshot(hot), ["今天较热"]);
+
+  // 普通天气：既不明显偏冷/偏热，也没有降雨 → 没有提示（只显示天气描述）
+  const normalPayload = forecastPayload();
+  normalPayload.current.apparent_temperature = 18.5;
+  normalPayload.hourly.precipitation_probability = [0, 0, 0, 0, 0, 0, 0, 0];
+  normalPayload.hourly.precipitation = [0, 0, 0, 0, 0, 0, 0, 0];
+  normalPayload.daily.precipitation_sum = [0, 0, 0];
+  normalPayload.daily.precipitation_probability_max = [0, 0, 0];
+  const normal = snapshotOf(normalPayload);
+  assert.deepEqual(widgetHintsForSnapshot(normal), []);
+
+  // 只有降雨（小时降水量 > 0，即使概率字段都是 0）→ 一条提示
+  const rainPayload = forecastPayload();
+  rainPayload.current.apparent_temperature = 18.5;
+  rainPayload.hourly.precipitation_probability = [0, 0, 0, 0, 0, 0, 0, 0];
+  rainPayload.hourly.precipitation = [0, 0, 0.2, 0, 0, 0, 0, 0];
+  rainPayload.daily.precipitation_sum = [0, 0, 0];
+  rainPayload.daily.precipitation_probability_max = [0, 0, 0];
+  const rain = snapshotOf(rainPayload);
+  assert.deepEqual(widgetHintsForSnapshot(rain), ["今天有雨"]);
+
+  // 温度相反的两条不会同时出现；降雨与较冷可同时出现
+  assert.deepEqual(widgetHintsForSnapshot(snapshotOf(forecastPayload())), [
+    "今天较冷",
+    "今天有雨",
+  ]);
+
+  // 无逐小时 / 无每日数据时不猜测降雨
+  const sparse = JSON.parse(JSON.stringify(snapshotOf(forecastPayload())));
+  sparse.hourly = [];
+  sparse.daily = [];
+  sparse.apparentTemperature = 18;
+  sparse.temperature = 18;
+  assert.deepEqual(widgetHintsForSnapshot(sparse), []);
+});
+
+test("视图：浮窗天气描述控制在 1–2 个汉字", () => {
+  assert.equal(shortWeatherText("clear"), "晴");
+  assert.equal(shortWeatherText("partly"), "多云");
+  assert.equal(shortWeatherText("overcast"), "阴");
+  assert.equal(shortWeatherText("rain"), "雨");
+  assert.equal(shortWeatherText("snow"), "雪");
+  assert.equal(shortWeatherText("thunder"), "雷雨");
+  assert.equal(shortWeatherText("unknown"), "未知");
+  for (const kind of [
+    "clear",
+    "partly",
+    "cloudy",
+    "overcast",
+    "fog",
+    "rain",
+    "heavy-rain",
+    "snow",
+    "thunder",
+    "unknown",
+  ]) {
+    const text = shortWeatherText(kind);
+    assert.ok([...text].length >= 1 && [...text].length <= 2, `${kind} → ${text}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 6. 分页数据（未来 / 趋势 / 空气 / 设置）与分页标记
+// ---------------------------------------------------------------------------
+
+function readyStateOf(snapshot, overrides = {}) {
+  return {
+    phase: "ready",
+    snapshot,
+    source: "live",
+    error: "",
+    stale: false,
+    revision: 9,
+    ...overrides,
+  };
+}
+
+function sevenDaySnapshot() {
+  const payload = forecastPayload();
+  payload.daily.time = [
+    "2026-12-27",
+    "2026-12-28",
+    "2026-12-29",
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01",
+    "2027-01-02",
+  ];
+  payload.daily.weather_code = [2, 3, 51, 2, 3, 51, 61];
+  payload.daily.temperature_2m_max = [15.3, 21.5, 20.7, 22.1, 23.4, 24.2, 21.8];
+  payload.daily.temperature_2m_min = [13.2, 13.4, 16.9, 14.1, 15.2, 16.3, 17.4];
+  payload.daily.precipitation_sum = [1.3, 0, 0.3, 0, 0, 0.2, 1.1];
+  payload.daily.precipitation_probability_max = [70, 0, 16, 5, 0, 10, 45];
+  return snapshotOf(payload);
+}
+
+test("视图：未来分页数据（日期+星期、图标、描述、最低/最高、降水概率）", () => {
+  const view = buildWeatherView(readyStateOf(sevenDaySnapshot()));
+  assert.equal(view.days.length, 7);
+  assert.equal(view.days[0].tagText, "今天");
+  assert.equal(view.days[1].tagText, "明天");
+  assert.equal(view.days[2].dateText, "12月29日");
+  assert.equal(view.days[2].tagText, "周二");
+  assert.equal(view.days[0].isToday, true);
+  assert.equal(view.days[1].isToday, false);
+  assert.equal(view.days[0].icon, "partly");
+  assert.equal(view.days[0].text, "多云");
+  assert.equal(view.days[0].minText, "13°");
+  assert.equal(view.days[0].maxText, "15°");
+  assert.equal(view.days[0].precipText, "降水 70%");
+  assert.equal(view.days[0].precipProbability, 70);
+  assert.equal(view.days[1].precipText, "降水 0%");
+
+  // 温度缺失 → 「—」，不虚构
+  const payload = forecastPayload();
+  payload.daily.temperature_2m_max = [null, 21.5, 20.7];
+  const partial = buildWeatherView(readyStateOf(snapshotOf(payload)));
+  assert.equal(partial.days[0].maxText, "—");
+  assert.equal(partial.days[0].max, null);
+
+  // 无快照 → 空 days
+  const empty = buildWeatherView({
+    phase: "initializing",
+    snapshot: null,
+    source: "none",
+    error: "",
+    stale: false,
+    revision: 1,
+  });
+  assert.deepEqual(empty.days, []);
+  assert.equal(empty.emptyText, "正在获取天气数据…");
+});
+
+test("视图：空气分页数据（AQI / 等级 / 首要污染物 / 六项污染物；缺失显示 —）", () => {
+  const snapshot = snapshotOf(forecastPayload(), {
+    aqi: 44,
+    category: "优",
+    pm25: 30.7,
+    pm10: 34.6,
+    o3: 96,
+    no2: 7.2,
+    so2: 3.9,
+    co: 338,
+  });
+  const view = buildWeatherView(readyStateOf(snapshot));
+  assert.equal(view.air.available, true);
+  assert.equal(view.air.aqiText, "44");
+  assert.equal(view.air.category, "优");
+  assert.equal(view.air.level, "great");
+  assert.equal(view.air.primaryText, "无"); // AQI 44 ≤ 50 → 不设首要污染物
+  assert.deepEqual(
+    view.air.pollutants.map((p) => `${p.name}=${p.valueText}`),
+    ["PM2.5=31", "PM10=35", "O₃=96", "NO₂=7", "SO₂=4", "CO=338"],
+  );
+
+  // 只有 PM2.5 / PM10（旧缓存 / 字段缺失）：其余污染物显示「—」，不显示 0
+  const legacy = snapshotOf(forecastPayload(), { aqi: 44, category: "优", pm25: 30.7, pm10: 34.6 });
+  const legacyView = buildWeatherView(readyStateOf(legacy));
+  assert.deepEqual(
+    legacyView.air.pollutants.map((p) => p.valueText),
+    ["31", "35", "—", "—", "—", "—"],
+  );
+
+  // 空气质量整体缺失
+  const noAir = buildWeatherView(readyStateOf(snapshotOf(forecastPayload(), null)));
+  assert.equal(noAir.air.available, false);
+  assert.equal(noAir.air.aqiText, "—");
+  assert.equal(noAir.air.category, "暂无数据");
+  assert.equal(noAir.air.primaryText, "—");
+  assert.equal(noAir.air.level, "unknown");
+  assert.ok(noAir.air.pollutants.every((p) => p.valueText === "—"));
+
+  // 等级分档
+  assert.equal(buildWeatherView(readyStateOf(snapshotOf(forecastPayload(), { aqi: 132, category: "轻度污染", pm25: 100, pm10: 120 }))).air.level, "light");
+  assert.equal(buildWeatherView(readyStateOf(snapshotOf(forecastPayload(), { aqi: 180, category: "中度污染", pm25: 140, pm10: 160 }))).air.level, "medium");
+  assert.equal(buildWeatherView(readyStateOf(snapshotOf(forecastPayload(), { aqi: 260, category: "重度污染", pm25: 220, pm10: 260 }))).air.level, "heavy");
+  assert.equal(buildWeatherView(readyStateOf(snapshotOf(forecastPayload(), { aqi: 350, category: "严重污染", pm25: 320, pm10: 380 }))).air.level, "severe");
+});
+
+test("视图：设置数据回显，且设置变化改变 settingsKey / 浮窗提醒", () => {
+  const snapshot = sevenDaySnapshot();
+  const viewDefault = buildWeatherView(readyStateOf(snapshot));
+  assert.deepEqual(
+    viewDefault.settings.refreshOptions.map((o) => `${o.label}:${o.selected}`),
+    ["10 分钟:true", "30 分钟:false", "60 分钟:false"],
+  );
+  assert.equal(viewDefault.settings.widgetReminders, true);
+  assert.equal(viewDefault.settings.locationText, "海口美兰区");
+  assert.equal(viewDefault.settings.sourceText, "数据来源：Open-Meteo");
+  assert.equal(viewDefault.settings.dataStateText, "实时数据");
+  assert.match(viewDefault.settings.updatedText, /^\d+月\d+日 \d{2}:\d{2}$/);
+  assert.equal(viewDefault.settingsKey, "10|1");
+  assert.deepEqual(viewDefault.widgetHints, ["今天较冷", "今天有雨"]);
+
+  const viewCustom = buildWeatherView(readyStateOf(snapshot), {
+    refreshMinutes: 30,
+    widgetReminders: false,
+  });
+  assert.equal(viewCustom.settingsKey, "30|0");
+  assert.deepEqual(
+    viewCustom.settings.refreshOptions.map((o) => o.selected),
+    [false, true, false],
+  );
+  assert.equal(viewCustom.settings.widgetReminders, false);
+  assert.deepEqual(viewCustom.widgetHints, []); // 关闭浮窗提醒后不再有提示
+
+  const viewCache = buildWeatherView(
+    readyStateOf(snapshot, { source: "cache" }),
+    { refreshMinutes: 10, widgetReminders: true },
+  );
+  assert.equal(viewCache.settings.dataStateText, "缓存数据");
+  assert.ok(viewCache.settings.updatedText.includes("（缓存）"));
+
+  const viewError = buildWeatherView({
+    phase: "error",
+    snapshot: null,
+    source: "none",
+    error: "HTTP 500",
+    stale: false,
+    revision: 3,
+  });
+  assert.equal(viewError.emptyText, "天气数据暂不可用，请稍后重试。");
+  assert.equal(viewError.settings.dataStateText, "暂不可用");
+  assert.equal(viewError.settings.updatedText, "—");
+});
+
+test("分页渲染：未来（列表 / 空状态）", () => {
+  assert.deepEqual(pages.PAGE_NAMES, ["今日", "未来", "趋势", "空气", "设置"]);
+  const view = buildWeatherView(readyStateOf(sevenDaySnapshot()));
+  const html = pages.renderFuturePage(view);
+  assert.equal((html.match(/<li class="awu-day/g) || []).length, 7);
+  assert.equal((html.match(/awu-day--today/g) || []).length, 1);
+  assert.ok(html.includes("未来 7 天"));
+  assert.ok(html.includes("12月28日"));
+  assert.ok(html.includes("降水 70%"));
+  assert.ok(html.includes("#wx-hour-"));
+
+  const emptyHtml = pages.renderFuturePage(
+    buildWeatherView({
+      phase: "error",
+      snapshot: null,
+      source: "none",
+      error: "HTTP 500",
+      stale: false,
+      revision: 1,
+    }),
+  );
+  assert.ok(emptyHtml.includes("暂无预报数据"));
+  assert.ok(emptyHtml.includes("天气数据暂不可用，请稍后重试。"));
+  assert.equal(emptyHtml.includes("<li class=\"awu-day"), false);
+});
+
+test("分页渲染：趋势（三张图 / 无数据空状态 / 部分数据不伪造曲线）", () => {
+  const view = buildWeatherView(readyStateOf(sevenDaySnapshot()));
+  const html = pages.renderTrendPage(view);
+  assert.equal((html.match(/class="awu-chart__svg"/g) || []).length, 3);
+  assert.ok(html.includes("逐小时温度趋势"));
+  assert.ok(html.includes("未来每日气温趋势"));
+  assert.ok(html.includes("每日降水概率趋势"));
+  assert.equal(/NaN|undefined/.test(html), false);
+
+  const emptyHtml = pages.renderTrendPage(
+    buildWeatherView({
+      phase: "initializing",
+      snapshot: null,
+      source: "none",
+      error: "",
+      stale: false,
+      revision: 1,
+    }),
+  );
+  assert.ok(emptyHtml.includes("暂无趋势数据"));
+  assert.equal(emptyHtml.includes("awu-chart__svg"), false);
+
+  // 只有逐小时温度、没有每日预报 → 不画每日图，给简洁空状态
+  const payload = forecastPayload();
+  delete payload.daily;
+  const partial = buildWeatherView(readyStateOf(snapshotOf(payload)));
+  const partialHtml = pages.renderTrendPage(partial);
+  assert.equal((partialHtml.match(/class="awu-chart__svg"/g) || []).length, 1);
+  assert.ok(partialHtml.includes("暂无每日温度数据"));
+  assert.ok(partialHtml.includes("暂无降水概率数据"));
+  assert.equal(/NaN|undefined/.test(partialHtml), false);
+});
+
+test("分页渲染：空气（完整 / 缺失）", () => {
+  const snapshot = snapshotOf(forecastPayload(), {
+    aqi: 44,
+    category: "优",
+    pm25: 30.7,
+    pm10: 34.6,
+    o3: 96,
+    no2: 7.2,
+    so2: 3.9,
+    co: 338,
+  });
+  const html = pages.renderAirPage(buildWeatherView(readyStateOf(snapshot)));
+  assert.equal((html.match(/class="awu-pollutant"/g) || []).length, 6);
+  assert.ok(html.includes("PM2.5"));
+  assert.ok(html.includes("CO"));
+  assert.ok(html.includes(">44<"));
+  assert.ok(html.includes("awu-air__pill--great"));
+  assert.ok(html.includes("awu-air__marker"));
+  assert.ok(html.includes(">338<"));
+
+  const missing = pages.renderAirPage(
+    buildWeatherView(readyStateOf(snapshotOf(forecastPayload(), null))),
+  );
+  assert.ok(missing.includes("暂无数据"));
+  assert.ok(missing.includes("awu-air__value\">—<"));
+  assert.equal(missing.includes("awu-air__marker"), false);
+  assert.equal((missing.match(/awu-pollutant__value--none/g) || []).length, 6);
+});
+
+test("分页标记插入负责人 HTML 的 .footer-cap 之前，不改动原有结构", () => {
+  const owner =
+    '<main class="weather-ui"><header class="topbar"></header>' +
+    '<section class="hero"></section><div class="footer-cap"></div><footer class="footer"></footer></main>';
+  const expanded = pages.expandOwnerHtml(owner);
+  assert.ok(expanded.startsWith('<main class="weather-ui"><header class="topbar"></header>'));
+  assert.ok(expanded.includes('<section class="hero"></section>'));
+  assert.ok(expanded.includes('<footer class="footer"></footer></main>'));
+  for (const key of ["future", "trend", "air", "setting"]) {
+    assert.ok(expanded.includes(`data-page="${key}"`));
+  }
+  assert.ok(expanded.indexOf('data-page="future"') < expanded.indexOf('<div class="footer-cap"'));
+  assert.ok(expanded.indexOf('data-page="setting"') < expanded.indexOf('<div class="footer-cap"'));
+  assert.ok(expanded.includes('data-setting="refresh"'));
+  assert.ok(expanded.includes("awu-seg__btn"));
+});
+
+// ---------------------------------------------------------------------------
+// 7. 设置模块（规范化 / 持久化）
+// ---------------------------------------------------------------------------
+
+test("设置模块：默认值 / 非法值回落 / key / 刷新间隔 / storage 读写", async () => {
+  assert.deepEqual(settingsModule.DEFAULT_SETTINGS, { refreshMinutes: 10, widgetReminders: true });
+  assert.deepEqual(settingsModule.normalizeSettings(undefined), settingsModule.DEFAULT_SETTINGS);
+  assert.deepEqual(settingsModule.normalizeSettings(null), settingsModule.DEFAULT_SETTINGS);
+  assert.deepEqual(
+    settingsModule.normalizeSettings({ refreshMinutes: 30, widgetReminders: false }),
+    { refreshMinutes: 30, widgetReminders: false },
+  );
+  // 不在可选项里的间隔 / 非布尔开关 → 回落默认（不接受任意值）
+  assert.equal(settingsModule.normalizeSettings({ refreshMinutes: 7 }).refreshMinutes, 10);
+  assert.equal(settingsModule.normalizeSettings({ refreshMinutes: "30" }).refreshMinutes, 10);
+  assert.equal(settingsModule.normalizeSettings({ widgetReminders: "no" }).widgetReminders, true);
+  assert.equal(
+    settingsModule.settingsKeyOf({ refreshMinutes: 30, widgetReminders: false }),
+    "30|0",
+  );
+  assert.equal(
+    settingsModule.refreshIntervalMs({ refreshMinutes: 30, widgetReminders: true }),
+    1800000,
+  );
+
+  const store = new Map();
+  const storage = {
+    async get(key) {
+      return store.get(key);
+    },
+    async set(key, value) {
+      store.set(key, value);
+    },
+  };
+  await settingsModule.saveSettings(storage, { refreshMinutes: 60, widgetReminders: false });
+  assert.ok(store.has(settingsModule.SETTINGS_STORAGE_KEY));
+  assert.deepEqual(await settingsModule.loadSettings(storage), {
+    refreshMinutes: 60,
+    widgetReminders: false,
+  });
+  assert.deepEqual(
+    await settingsModule.loadSettings({ async get() { return undefined; } }),
+    settingsModule.DEFAULT_SETTINGS,
+  );
+  assert.deepEqual(
+    await settingsModule.loadSettings({
+      async get() {
+        throw new Error("storage down");
+      },
+    }),
+    settingsModule.DEFAULT_SETTINGS,
+  );
 });
 
 // ---------------------------------------------------------------------------

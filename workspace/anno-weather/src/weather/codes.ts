@@ -152,3 +152,25 @@ export function computeChinaAqi(
   if (values.length === 0) return null;
   return Math.round(Math.max(...values));
 }
+
+/**
+ * 首要污染物（与 computeChinaAqi 同一口径：只看 PM2.5 / PM10 的分指数）。
+ *   - 无任何数据 → null（界面显示「—」）；
+ *   - AQI ≤ 50（分指数最大值 ≤ 50）→ "无"（按 HJ 633-2012，空气质量为优时不设首要污染物）；
+ *   - 否则取分指数较大者（并列按 PM2.5）。
+ */
+export function primaryPollutantOf(
+  pm25: number | null,
+  pm10: number | null,
+): string | null {
+  const items: Array<{ name: string; iaqi: number }> = [];
+  if (pm25 !== null && Number.isFinite(pm25)) {
+    items.push({ name: "PM2.5", iaqi: iaqiOf(pm25, PM25_BREAKPOINTS) });
+  }
+  if (pm10 !== null && Number.isFinite(pm10)) {
+    items.push({ name: "PM10", iaqi: iaqiOf(pm10, PM10_BREAKPOINTS) });
+  }
+  if (items.length === 0) return null;
+  const top = items.reduce((best, item) => (item.iaqi > best.iaqi ? item : best));
+  return Math.round(top.iaqi) <= 50 ? "无" : top.name;
+}

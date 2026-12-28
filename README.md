@@ -53,9 +53,10 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 |---|---|
 | 插件 ID / 版本 | `anno-weather` / `0.1.0` |
 | 入口 | `workspace/anno-weather/src/main.ts`（tsc 编译产物 → 独立产物目录 `workspace/plugins/anno-weather/main.js`，DevKit 直接加载） |
-| 主页面浮窗 | 公告页左上角轻量固定条（图标 + 温度 + 天气现象），点击打开详情 |
-| 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS |
+| 主页面浮窗 | 公告页右上角单卡片（宽度随内容自适应）：统一内容区交替显示天气主体（蓝色大字描述 + 温度）与本地提醒（fade 轮播），点击打开详情 |
+| 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS；五个分页：今日 / 未来 / 趋势 / 空气 / 设置（分页结构在 `src/ui/pages.ts`，不改 `ui/`） |
 | 数据来源 | Open-Meteo（预报 + 空气质量）；缓存走 `anno.storage`，日志走 `anno.logger` |
+| 设置 | 天气更新间隔（10/30/60 分钟）与浮窗天气提醒开关；`anno.storage` 键 `weather.settings.v1` 持久化 |
 | 状态处理 | 初始化中 / 加载中 / 成功 / 失败 / 数据暂不可用 / 数据不完整 / 缓存降级 |
 
 目录：
@@ -73,6 +74,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - [`docs/architecture.md`](./docs/architecture.md) — 模块结构、数据流、浮窗↔Modal 连接、生命周期
 - [`docs/dev-workflow.md`](./docs/dev-workflow.md) — TypeScript 源码规范、独立编译产物、DevKit 加载链路与文档修正
 - [`docs/weather-data-contract.md`](./docs/weather-data-contract.md) — 天气数据公共契约
+- [`docs/widget-redesign.md`](./docs/widget-redesign.md) — 常驻浮窗 UI 改造（布局、轮播条件与实现、截图）
 - [`docs/verification.md`](./docs/verification.md) — 测试与真实运行验证记录（含截图）
 - [`docs/deliverables.md`](./docs/deliverables.md) — 交付物与文件清单
 
@@ -115,7 +117,9 @@ npm run test:build-guard   # 编译失败时不会留下旧产物
 npm run verify:devkit      # 先构建 → 真实 Electron（DevKit 目录 + SDK 当前运行时）验证 + 截图
 ```
 
-开发约束与部署方式见 [`AGENTS.md`](./AGENTS.md)。
+
+
+AI开发约束与部署方式见 [`AGENTS.md`](./AGENTS.md)。
 
 ## Contributing
 
@@ -133,6 +137,45 @@ npm run verify:devkit      # 先构建 → 真实 Electron（DevKit 目录 + SDK
 - 避免不必要的架构复杂化。
 - UI 修改应提供实际运行截图。
 - 不得将未经验证的功能标记为已完成。
+
+`本项目广泛使用了AI进行开发，部分功能可能存在潜在问题，若发现了问题，欢迎开 **issue** 反馈问题`
+
+## 项目说明
+
+本项目最初并不是以开发一个完整、标准化的天气插件为唯一目标而创建的。
+
+项目的主要目的包括：
+
+1. **SDK API 能力探索**：探索当前 SDK 已提供的 API，了解其实际能力、使用方式和适用范围。
+2. **SDK API 验证与检测**：通过实际开发场景检验 SDK API 的可用性、稳定性及行为表现，发现文档与实际实现之间可能存在的差异。
+3. **天气功能实现**：在上述探索和验证过程中，顺便实现一套具有实际使用价值的天气功能。
+
+### 关于仓库结构与代码规范
+
+由于项目具有上述探索性质，仓库中可能存在一些尚未完全遵循常规工程结构或代码组织规范的内容，例如：
+
+- 部分目录和文件的组织方式可能是探索过程中逐步形成的。
+- 部分代码可能主要用于验证 SDK API 的具体行为，而非作为最终功能实现。
+- 某些构建产物、测试文件或临时性实现可能尚未完全整理。
+- 部分实现可能反映了当前 SDK 的限制或特殊行为，不一定代表推荐的常规开发方式。
+
+因此，**请不要默认仓库中现有的所有代码、目录结构和构建产物都代表推荐的插件开发规范。**
+
+在参与开发时，应优先关注代码的实际用途、SDK API 的真实行为以及项目当前的维护要求，而不是机械地沿用仓库中已有的所有组织方式。
+
+### 项目后续维护方向
+
+随着项目逐步完善，我们希望在保留 SDK API 探索和验证价值的同时，逐步改善实际功能代码的可维护性。
+
+后续开发应尽量遵循：
+
+- 清晰、合理的代码与目录组织。
+- 易于理解和维护的实现方式。
+- 尽可能使用 SDK 正式提供的 API。
+- 避免不必要的依赖和复杂抽象。
+- 区分实际功能实现、API 验证代码和临时实验性内容。
+
+对于新编写的代码，应尽量遵循项目当前约定的规范，而不是因为历史代码存在不规范之处就继续复制这些做法。
 
 ## License
 

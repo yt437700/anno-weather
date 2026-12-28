@@ -21,9 +21,12 @@
 `current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m`；
 `hourly=temperature_2m,weather_code,precipitation_probability,precipitation`；
 `daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max`；
-`forecast_days=3`；`timezone=<location.timezone>`。
+`forecast_days=7`（`FORECAST_DAYS`，供「未来」与「趋势」分页按天展示）；`timezone=<location.timezone>`。
 
-**空气质量请求参数**：`current=pm2_5,pm10`；`timezone=<location.timezone>`。
+**空气质量请求参数**：
+`current=pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide`；
+`timezone=<location.timezone>`。前两项（PM2.5 / PM10）用于计算本版中国 AQI，
+其余四项只做浓度展示（缺失为 `null`，界面显示「—」）。
 
 ## 2. `WeatherSnapshot`（规范化后的原始数据）
 
@@ -40,8 +43,8 @@
 | `code` / `text` / `icon` | `number \| null` / `string` / `WeatherIconKind` | WMO 天气码 / 中文描述 / 图形类别 |
 | `windKmh` / `windDirectionDeg` / `windGustKmh` | `number \| null` | 风速 km/h / 风向角度 / 阵风 km/h |
 | `hourly` | `HourlyPoint[]` | **未来 6 小时（含当前小时）**：`{ time, hour, temperature, code, icon, precipProbability, precipMm }` |
-| `daily` | `DailyPoint[]` | 今天起最多 3 天：`{ date, code, icon, max, min, precipSum, precipProbabilityMax }` |
-| `air` | `AirQuality \| null` | `{ aqi, category, pm25, pm10 }`（中国 AQI，本版由 PM2.5/PM10 计算） |
+| `daily` | `DailyPoint[]` | 今天起最多 7 天（`FORECAST_DAYS`）：`{ date, code, icon, max, min, precipSum, precipProbabilityMax }` |
+| `air` | `AirQuality \| null` | `{ aqi, category, pm25, pm10, o3, no2, so2, co }`（AQI 为中国标准，本版由 PM2.5/PM10 计算；其余四项仅展示，缺失 `null`） |
 | `missing` | `string[]` | 缺失/不可用的数据项中文名（如 `当前气温`、`空气质量`）；非空 = 数据不完整 |
 
 `WeatherIconKind`：`clear | partly | cloudy | overcast | fog | rain | heavy-rain | snow | thunder | unknown`。
@@ -74,14 +77,44 @@
 | 降水详情 | 有高概率小时 → `HH:00 后有雨，预计 X mm`；否则 `今天无明显降水（N%）` |
 | 风力详情 | `<方位> <等级>级，阵风 <等级>级` |
 | 空气质量详情 | `<等级>（AQI <值>）`；无数据 → `暂无数据` |
+| 浮窗天气描述 | `snapshot.icon` → 1–2 个汉字：晴 / 多云 / 阴 / 雾 / 雨 / 大雨 / 雪 / 雷雨 / 未知 |
+| 浮窗本地提示 | 体感（缺失用气温）<12℃ → `今天较冷`；≥26℃ → `今天较热`；当天 `precipSum ≥ 0.1mm` 或 `precipProbabilityMax ≥ 50%` 或任一逐小时降水概率 ≥50% / 降水量 >0 → `今天有雨`。这些是本地判断，不是官方预警；有提醒时浮窗在同一内容区与天气主体 fade 交替显示，多条提醒依次轮播，无提醒静态显示天气主体 |
 
-`WeatherView`（界面直接可用的文本）：`widgetIcon/widgetTemp/widgetDesc`、`heroIcon/heroTempText/
-heroPill/heroMeta/heroSummaryHtml`、`alertCountText/alertText/alertKind`、`hours[6]`、
-`detailRain/detailTemp/detailWind/detailAir`、`sourceText/updatedText`、`revision`。
+`WeatherView`（界面直接可用的文本）：`widgetIcon/widgetTemp/widgetDesc/widgetHints/widgetBadge`、
+`heroIcon/heroTempText/heroPill/heroMeta/heroSummaryHtml`、`alertCountText/alertText/alertKind`、
+`hours[6]`、`detailRain/detailTemp/detailWind/detailAir`、`sourceText/updatedText`、`revision`。
+其中 `widgetTemp` 带 `°C` 单位；`widgetHints` 是本地天气提示数组（与天气主体共用统一内容区交替轮播）；
+`widgetBadge` 是状态徽标（如 `缓存`，空串不显示）。
+
+分页数据（`buildWeatherView(state, settings)` 一并给出，界面直接使用，不自己拼文案）：
+
+| 字段 | 含义 |
+|---|---|
+| `days: DayView[]` | 未来每日：`dateText`（12月28日）/ `tagText`（今天/明天/周X）/ `isToday` / `icon` / `text` / `min/max`（数值与 `minText/maxText`）/ `precipProbability` / `precipText`（`降水 70%` 或 `—`）；缺失为 `null` + `—` |
+| `air: AirView` | `available` / `aqi` / `aqiText` / `category`（无数据 `暂无数据`）/ `level`（great/good/light/medium/heavy/severe/unknown）/ `primaryText`（PM2.5 / PM10 / 无 / —）/ `pollutants[6]`（PM2.5、PM10、O₃、NO₂、SO₂、CO；缺失 `—`） |
+| `settings: SettingsView` | `refreshMinutes` / `refreshOptions[]`（10/30/60 分钟 + `selected`）/ `widgetReminders` / `locationText` / `sourceText` / `updatedText` / `dataStateText`（实时数据 / 缓存数据 / 加载中 / 暂不可用） |
+| `settingsKey: string` | 设置版本（`"<分钟>|<0/1>"`）；设置变化不进 `WeatherState.revision`，UI 用这个键判断是否需要刷新设置页控件 |
+| `emptyText: string` | 无数据分页的占位说明（`正在获取天气数据…` / `天气数据暂不可用，请稍后重试。`） |
+
+`settings.widgetReminders === false` 时，`widgetHints` 强制为空数组（浮窗只显示天气主体）。
+
+### 4.1 设置（`weather.settings.v1`）
+
+只包含当前插件真正生效、可持久化的两项（不摆无效开关）：
+
+| 字段 | 类型 | 默认 | 生效位置 |
+|---|---|---|---|
+| `refreshMinutes` | `10 \| 30 \| 60` | `10` | `WeatherService.setAutoRefreshMs(分钟 × 60000)`（立即重排定时器） |
+| `widgetReminders` | `boolean` | `true` | `WeatherView.widgetHints`（浮窗是否轮播本地提醒） |
+
+- 读取：`initialize` 时 `anno.storage.get("weather.settings.v1")`，非法值回落默认；
+- 写入：设置页按钮点击后立即 `anno.storage.set(...)`（保存失败只记日志，内存设置仍生效）；
+- 温度单位 / 城市定位等尚未实现的功能**不**放进设置页。
 
 ## 5. 缓存
 
 - 存储：`anno.storage` 键 `weather.snapshot.v1`，值为 `WeatherSnapshot` 的 JSON。
+- 设置：`anno.storage` 键 `weather.settings.v1`，值为 `WeatherSettings` 的 JSON（见 §4.1）。
 - 读取：启动时读一次；校验失败/缺失直接忽略（不抛错）。
 - 写入：每次实时获取成功后覆盖写。
 - 新鲜期：2 小时（超过标记 `stale`）。

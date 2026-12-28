@@ -44,12 +44,14 @@ src/
 │   ├── codes.ts         WMO 天气码→中文/图形、蒲福风力、风向、中国 AQI（PM2.5/PM10）纯算法
 │   ├── client.ts        Open-Meteo 请求（URL 组装 + node:https + 响应解析 + 缺失项登记）
 │   ├── analysis.ts      分析（体感分档、降水判断、提醒生成、详情文案）与格式化
+│   ├── settings.ts      设置（weather.settings.v1）：刷新间隔 / 浮窗提醒开关的规范化与读写
 │   └── service.ts       数据状态机 + anno.storage 缓存 + 定时刷新 + 失败退避
 └── ui/                  界面（只读 WeatherState / WeatherView）
-    ├── view.ts          WeatherState → WeatherView（全部展示文本、状态文案）
+    ├── view.ts          WeatherState + 设置 → WeatherView（今日文本、分页数据、状态文案、浮窗提示）
     ├── icons.ts         扩展天气 SVG 符号（沿用负责人图形语言）+ 浮窗小图标
-    ├── widget.ts        主页面浮窗：挂载 / 更新 / 卸载（DOM 句柄）
-    ├── modal.ts         天气详情 Modal：宿主 Modal + 负责人 HTML/CSS + 数据绑定
+    ├── widget.ts        主页面浮窗：右上角定位 / 宽度自适应单卡片 / 统一内容区 fade 轮播（天气主体 ↔ 提醒）/ 挂载更新卸载（DOM 句柄 + 定时器生命周期）
+    ├── pages.ts         详情分页（未来 / 趋势 / 空气 / 设置）：结构、样式（.awu-*）与 SVG 图表
+    ├── modal.ts         天气详情 Modal：宿主 Modal + 负责人 HTML/CSS + 分页切换 + 数据绑定 + 设置控件
     └── generated.ts     （构建期生成的 TS 中间模块，gitignore；不是 JS 产物）负责人 HTML/CSS 的作用域化 + 字体内联版本
 ```
 
@@ -71,8 +73,9 @@ Open-Meteo
              ├─ anno.storage["weather.snapshot.v1"]（读缓存 / 写缓存）
              └─ subscribe → WeatherState（phase/source/error/stale/missing/revision）
                         ▼
-             ui/view.ts: buildWeatherView(state)
+             ui/view.ts: buildWeatherView(state, settings)
              ├─ analyzeWeather(snapshot)  → 结论/提醒/详情文案
+             ├─ 分页数据（days / air / settings）
              └─ 状态文案（加载中 / 暂不可用 / 缓存 / 数据不完整）
                         ▼
              WeatherView（全部展示文本，按 revision 去重）
@@ -83,15 +86,25 @@ Open-Meteo
 数据层与 DOM 层独立：取数/缓存/重试不依赖页面是否就绪；页面没挂上时数据照样更新，挂上时用
 当前 `WeatherView` 渲染（两种时序都正确）。
 
+设置流（`weather.settings.v1`，`anno.storage`）：
+
+```text
+initialize → loadSettings → WeatherService(autoRefreshMs=refreshMinutes) + buildWeatherView(state, settings)
+设置页按钮 click → modal 上报下一份设置 → main.applySettings()
+   ├─ normalizeSettings → 内存生效（刷新间隔 → service.setAutoRefreshMs；提醒开关 → widgetHints）
+   ├─ saveSettings(anno.storage)（失败只记日志）
+   └─ 用新设置重算 WeatherView → updateWidget + modal.update（settingsKey 变化 → 刷新控件选中态）
+```
+
 ## 4. 状态（任务书 §5.6）
 
 | 状态 | WeatherState | 界面表现 |
 |---|---|---|
-| 初始化中 | `phase="initializing"`, `snapshot=null` | 浮窗 `--° 加载中`；Modal `加载中` |
+| 初始化中 | `phase="initializing"`, `snapshot=null` | 浮窗 `--°C 加载中`；Modal `加载中` |
 | 数据加载中 | `phase="loading"`（可带上一份 snapshot） | 有旧快照则继续展示；否则同上 |
 | 获取成功 | `phase="ready"`, `source="live"` | 真实数据 + 更新时间 |
 | 获取失败 | `phase="error"`, `error=原因` | 有快照：降级展示并明确「缓存」；无快照：`天气暂不可用` |
-| 数据暂不可用 | `phase="error"`, `snapshot=null`, `source="none"` | 浮窗 `--° 天气暂不可用`；Modal 占位 + 提示 |
+| 数据暂不可用 | `phase="error"`, `snapshot=null`, `source="none"` | 浮窗 `--°C 天气暂不可用`；Modal 占位 + 提示 |
 | 数据不完整 | `snapshot.missing.length > 0` | 缺失字段显示 `—`；主卡结论第二行「数据不完整，仅供参考。」；空气质量缺省「暂无数据」 |
 
 `source`：`live` = 本次实时获取成功；`cache` = 展示的是缓存；`none` = 无数据。
@@ -120,6 +133,10 @@ Open-Meteo
 - 数据变化（`service.subscribe`）→ 浮窗 `setInnerHTML` 更新；Modal 已打开时 `modal.update(view)`
   只改已缓存句柄的文字/属性（不重建 DOM）。未打开时不操作。
 - 内容重建只在 `readyState.sessionId` 变化（reload / 导航）或首次打开时发生。
+- 浮窗统一内容区 `.aw-stage` 依次展示 `[天气主体, 提醒1, 提醒2, …]`（提醒来自 `WeatherView.widgetHints`，
+  本地判断、非官方预警）：无提醒时静态显示天气主体；有提醒时每 4.5s 在天气主体与提醒之间 fade 交替，
+  多条提醒依次轮播，天气主体始终周期性恢复；只替换 root 内部 HTML，固定尺寸/根节点/click 监听不变；
+  提醒集合不变的数据更新不重启定时器，`unmountWidget` / `releaseWidget` 清理定时器。
 
 ## 6. 生命周期
 
@@ -133,7 +150,7 @@ webview:page-ready / announcement-shell-ready → tryMount(触发源)
   ├─ 未就绪 → 直接返回，等事件
   └─ 已就绪 → dom.getRoot → <style> + <div> → appendChild → click 订阅 → dom.querySelector 回读
 webview:reloaded
-  ├─ 丢弃浮窗引用（旧文档句柄已失效，不 remove）
+  ├─ 丢弃浮窗引用（旧文档句柄已失效，不 remove）→ releaseWidget 停掉旧轮播定时器
   └─ modal.handlePageReload()（清 refs、open=false）；等下一轮就绪事件重挂
 destroy()
   ├─ 退订主程序事件
@@ -164,6 +181,27 @@ destroy()
 `container.createElement("div")` + `setInnerHTML(生成 HTML + 扩展 SVG 符号)`；
 再用 `container.querySelector/All` 取句柄并写数据。负责人 HTML/CSS 的类名、结构、尺寸、配色和
 视觉设计一处未改（`ui/` 源文件逐字节保留）。
+
+### 7.1 详情分页（未来 / 趋势 / 空气 / 设置）
+
+- 负责人交付的 `ui/` 只包含「今日」页；其余四页是插件侧**补充**的 DOM 与样式，
+  全部放在 `src/ui/pages.ts`（`.awu-*` 前缀 + `.anno-weather-ui` 作用域），不改 `ui/` 源文件。
+- 分页插入位置：`expandOwnerHtml()` 在负责人 HTML 的 `.footer-cap` 之前插入四个
+  `<section class="awu-page" data-page="…">`（同属 `.weather-ui` 的纵向 flex 流）。
+- 切换：`.tab` 按钮 click → `tab--active` / `aria-current` + 今日页四个 section 加 `.awu-hidden`
+  + 对应 `.awu-page--visible`；两者总高相同（18px 上边距 + 696px = 714px），**只切 display**，
+  不重建 DOM、面板尺寸不变（布局不跳动）。同时把宿主 Modal 标题同步为 `天气 · 今日/未来/趋势/空气/设置`。
+- 导航文案：`tab--air` 的 span 运行时改为「空气」（只改文字，不改负责人 HTML）；五个标签宽度
+  由补充 CSS 统一为 141px（原「空气质量」四字标签 176px 的回填）。
+- 内容：
+  - 未来：7 天列表（今天/明天/周X + 日期、天气图标、描述、降水概率、最低/最高）；
+  - 趋势：逐小时温度（6 点折线）、每日最高/最低（7 天双线）、每日降水概率（柱状）；
+    只画真实数据点，数据不足时给「暂无…」空状态，不伪造曲线；
+  - 空气：AQI + 等级 + 首要污染物 + 6 项污染物浓度（PM2.5/PM10/O₃/NO₂/SO₂/CO）+ 6 段量表；
+    缺失显示「—」，无数据给「暂无数据」；
+  - 设置：天气更新间隔（10/30/60 分钟）、浮窗天气提醒（开/关）+ 当前位置/来源/更新时间/数据状态。
+- 视觉沿用「今日」页：同一套配色（#fdfefe 卡片 / #eaeefa 边框 / #eef3fd 渐变块 / #142343 标题）、
+  圆角（14 / 11）、阴影、字号字重与图标体系（Bootstrap Icons 字体 + 扩展 SVG 符号）。
 
 ## 8. 扩展点（后续协作者）
 

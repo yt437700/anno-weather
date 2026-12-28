@@ -13,6 +13,7 @@ const { EventEmitter } = require("node:events");
 
 /** 各选择器在负责人 HTML 里的元素个数（container.querySelectorAll 用） */
 const SELECTOR_COUNTS = {
+  ".tab": 5,
   ".hour__label": 6,
   ".hour__temp": 6,
   ".hour__icon": 6,
@@ -26,9 +27,11 @@ const SELECTOR_COUNTS = {
 };
 
 function createFakeElement(tag) {
+  const classes = new Set();
   const el = {
     tag,
     attrs: new Map(),
+    classes,
     textContent: "",
     innerHTML: "",
     children: [],
@@ -63,10 +66,14 @@ function createFakeElement(tag) {
     async remove() {
       el.removed = true;
     },
-    async addClass() {},
-    async removeClass() {},
-    async hasClass() {
-      return false;
+    async addClass(name) {
+      classes.add(String(name));
+    },
+    async removeClass(name) {
+      classes.delete(String(name));
+    },
+    async hasClass(name) {
+      return classes.has(String(name));
     },
     async setStyle() {},
     async addEventListener(event, callback) {
@@ -204,7 +211,10 @@ function createModalFactory() {
       async isVisible() {
         return modal.visible;
       },
-      async setTitle() {},
+      titles: [],
+      async setTitle(title) {
+        modal.titles.push(String(title));
+      },
       async setSize() {},
       async destroy() {
         modal.destroyed = true;

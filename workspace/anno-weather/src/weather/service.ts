@@ -43,6 +43,8 @@ export interface WeatherService {
   start(): void;
   /** 主动刷新（单次飞行：并发调用复用同一个 Promise） */
   refresh(reason?: string): Promise<void>;
+  /** 调整自动刷新间隔（毫秒；<=0 视为关闭定时刷新）；立即重排定时器 */
+  setAutoRefreshMs(ms: number): void;
   /** 订阅状态变化；返回取消订阅函数 */
   subscribe(listener: (state: WeatherState) => void): () => void;
   /** 停止（清定时器；之后不再 emit） */
@@ -77,7 +79,7 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   const { storage, logger } = deps;
   const location: WeatherLocation = deps.location ?? DEFAULT_LOCATION;
   const now = deps.now ?? (() => Date.now());
-  const autoRefreshMs = deps.autoRefreshMs ?? DEFAULT_AUTO_REFRESH_MS;
+  let autoRefreshMs = deps.autoRefreshMs ?? DEFAULT_AUTO_REFRESH_MS;
   const staleMs = deps.staleMs ?? DEFAULT_STALE_MS;
   const retryDelays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
 
@@ -265,6 +267,12 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
 
     refresh(reason?: string): Promise<void> {
       return refresh(reason ?? "manual");
+    },
+
+    setAutoRefreshMs(ms: number): void {
+      if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return;
+      autoRefreshMs = ms;
+      if (!stopped && started) scheduleAuto();
     },
 
     subscribe(listener: (state: WeatherState) => void): () => void {

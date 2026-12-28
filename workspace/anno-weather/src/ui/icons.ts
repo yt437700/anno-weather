@@ -215,6 +215,11 @@ export const EXTRA_SYMBOLS_HTML: string =
   '<path d="M22 17v11" stroke="url(#windIconGrad)" stroke-width="3.4" stroke-linecap="round"/>' +
   '<circle cx="22" cy="11.6" r="1.9" fill="#188ff5"/>' +
   "</symbol>" +
+
+  // ---------------- 分页标题图标（与负责人 #u-list 同一套实心圆角风格） ----------------
+  '<symbol id="u-calendar" viewBox="0 0 26 24">' +
+  '<path fill="currentColor" fill-rule="evenodd" d="M7.2 1.6a1.8 1.8 0 0 1 1.8 1.8v.8h8v-.8a1.8 1.8 0 1 1 3.6 0v.8h.6A2.4 2.4 0 0 1 23.6 6.6v13.5a2.4 2.4 0 0 1-2.4 2.4H4.8a2.4 2.4 0 0 1-2.4-2.4V6.6a2.4 2.4 0 0 1 2.4-2.4h.6v-.8a1.8 1.8 0 0 1 1.8-1.8Zm13.8 8.2H5v10.3h16V9.8Z"/>' +
+  "</symbol>" +
   "</g>";
 
 /** 主天气卡符号（160×130） */
@@ -333,6 +338,55 @@ export function widgetIconSvg(kind: WeatherIconKind): string {
         '<circle cx="12" cy="12" r="8.4"/>' +
           '<path d="M9.7 9.7a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1.1.8-1.1 1.6"/>' +
           '<path d="M12 16.6h.01"/>'
+      );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 浮窗提醒内容的小图标（24×24，描边风格，颜色由外层 CSS 控制）
+// ---------------------------------------------------------------------------
+
+export type ReminderIconKind = "cold" | "hot" | "rain" | "wind" | "info";
+
+function reminderIcon(inner: string): string {
+  return (
+    '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    inner +
+    "</svg>"
+  );
+}
+
+/** 浮窗提醒图标：冷（雪花）/ 热（太阳）/ 雨（云雨）/ 风 / 兜底信息 */
+export function reminderIconSvg(kind: ReminderIconKind): string {
+  switch (kind) {
+    case "cold":
+      return reminderIcon(
+        '<path d="M12 3v18"/>' +
+          '<path d="M4.2 7.5l15.6 9M19.8 7.5 4.2 16.5"/>' +
+          '<path d="M9.4 4.5 12 6.2l2.6-1.7M9.4 19.5 12 17.8l2.6 1.7"/>'
+      );
+    case "hot":
+      return reminderIcon(
+        '<circle cx="12" cy="12" r="4.2"/>' +
+          '<path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/>'
+      );
+    case "rain":
+      return reminderIcon(
+        '<path d="M6.8 15.5h10.4a3.5 3.5 0 0 0 .4-6.97A5.2 5.2 0 0 0 7.7 7.4 3.9 3.9 0 0 0 6.8 15.5Z"/>' +
+          '<path d="M8.3 18.4l-.7 2M12 18.4l-.7 2M15.7 18.4l-.7 2"/>'
+      );
+    case "wind":
+      return reminderIcon(
+        '<path d="M3.5 9h9.2a2.6 2.6 0 1 0-2.4-3.6"/>' +
+          '<path d="M3.5 13h13.2a2.8 2.8 0 1 1-2.6 3.9"/>' +
+          '<path d="M3.5 17h7.2a2.2 2.2 0 1 1-2 3.2"/>'
+      );
+    default:
+      return reminderIcon(
+        '<circle cx="12" cy="12" r="8.6"/>' +
+          '<path d="M12 11v5"/>' +
+          '<path d="M12 7.7h.01"/>'
       );
   }
 }

@@ -190,7 +190,21 @@ function prepareSandbox() {
   }
 
   // 1) 运行时（SDK 当前源码构建出的单文件运行时；只读复制，不修改 SDK 仓库）
-  fs.copyFileSync(SDK_MAIN_JS, path.join(RUNTIME_DIR, "main.js"));
+  const runtimeMain = path.join(RUNTIME_DIR, "main.js");
+  fs.copyFileSync(SDK_MAIN_JS, runtimeMain);
+  // 1.1) 当前 SDK dist 内置了一份环境遗留的旧 anno-weather（src/plugins/anno-weather），
+  //      加载器会按 duplicate-id 拒绝同 ID 的外部产物，导致验证加载的不是本次编译的
+  //      workspace/plugins/anno-weather。这里只在**沙箱运行时副本**里清空内置插件注册表
+  //      （不改 SDK 仓库任何文件），让外部插件扫描走 DevKit 的 externalPluginsDir。
+  const runtimeSource = fs.readFileSync(runtimeMain, "utf8");
+  const runtimePatched = runtimeSource.replace(
+    /exports\.BUILTIN_PLUGIN_SOURCES = \[\s*\{ id: "anno-weather"[^\]]*\];/,
+    "exports.BUILTIN_PLUGIN_SOURCES = [];",
+  );
+  if (runtimePatched === runtimeSource) {
+    throw new Error("无法在沙箱运行时副本中清空内置插件注册表（SDK 运行时结构与预期不一致）");
+  }
+  fs.writeFileSync(runtimeMain, runtimePatched);
 
   // 2) plugin-config.json：dev 渠道 + 外部插件开关（DevKit 的同款判据）
   const version = require(path.join(SDK_REPO, "package.json")).version || "0.0.0";
@@ -492,6 +506,17 @@ async function cdpScreenshot(file, clip) {
   });
 }
 
+async function cdpSetViewport(width, height) {
+  await withCdp(async (send) => {
+    await send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  });
+}
+
 async function main() {
   if (!fs.existsSync(SDK_MAIN_JS)) fatal(2, "找不到 SDK 运行时：" + SDK_MAIN_JS);
   if (!fs.existsSync(ELECTRON_BIN)) fatal(2, "找不到 Electron 可执行文件：" + ELECTRON_BIN);
@@ -638,8 +663,156 @@ async function main() {
       90000,
       "浮窗显示实时天气数据（Open-Meteo 取数成功）",
     );
-    record("浮窗展示实时天气数据（温度 + 天气现象，非缓存）", !!widgetData, widgetData.text);
-    record("浮窗 HTML 是轻量结构（图标 + 温度 + 描述）", /aw-icon/.test(widgetData.html) && /aw-temp/.test(widgetData.html) && /aw-desc/.test(widgetData.html));
+    record("浮窗展示实时天气数据（天气主体：描述 + 温度，非缓存）", !!widgetData, widgetData.text);
+    record(
+      "浮窗 HTML 是统一内容区单卡片结构（.aw-stage + 单个 slide，无上下两行）",
+      /aw-stage/.test(widgetData.html) &&
+        /aw-slide/.test(widgetData.html) &&
+        /aw-weather/.test(widgetData.html) &&
+        /aw-temp/.test(widgetData.html) &&
+        /aw-desc/.test(widgetData.html) &&
+        !/aw-hint/.test(widgetData.html) &&
+        !/aw-sub/.test(widgetData.html),
+    );
+    const widgetDetail = await waitUntil(
+      () =>
+        cdpEval(`(() => {
+          const el = document.querySelector('#anno-weather-widget');
+          if (!el) return null;
+          const slide = el.querySelector('.aw-slide--visible');
+          if (!slide) return null;
+          const weather = slide.querySelector('.aw-weather');
+          if (!weather) return null;
+          const rect = el.getBoundingClientRect();
+          const temp = weather.querySelector('.aw-temp');
+          const desc = weather.querySelector('.aw-desc');
+          if (!temp || !desc) return null;
+          const rootStyle = getComputedStyle(el);
+          const tempStyle = getComputedStyle(temp);
+          const descStyle = getComputedStyle(desc);
+          const dr = desc.getBoundingClientRect();
+          const tr = temp.getBoundingClientRect();
+          const badge = el.querySelector('.aw-badge');
+          const stage = el.querySelector('.aw-stage');
+          const sr = stage ? stage.getBoundingClientRect() : null;
+          return {
+            width: rect.width,
+            height: rect.height,
+            paddingTop: rootStyle.paddingTop,
+            paddingBottom: rootStyle.paddingBottom,
+            paddingLeft: rootStyle.paddingLeft,
+            paddingRight: rootStyle.paddingRight,
+            stageWidth: sr ? sr.width : 0,
+            stageClientWidth: stage ? stage.clientWidth : 0,
+            stageScrollWidth: stage ? stage.scrollWidth : 0,
+            temp: temp.textContent,
+            tempFontSize: tempStyle.fontSize,
+            tempColor: tempStyle.color,
+            desc: desc.textContent,
+            descColor: descStyle.color,
+            descFontSize: descStyle.fontSize,
+            sameRow: Math.abs((dr.top + dr.height / 2) - (tr.top + tr.height / 2)) <= 2 && tr.left >= dr.right - 1,
+            stageCount: el.querySelectorAll('.aw-stage').length,
+            slideCount: el.querySelectorAll('.aw-slide:not(.aw-slide--sizer)').length,
+            badge: badge ? badge.textContent : '',
+            badgeVisible: badge ? getComputedStyle(badge).display !== 'none' : false,
+            aria: el.getAttribute('aria-label') || '',
+            rootCount: document.querySelectorAll('#anno-weather-widget').length,
+          };
+        })()`),
+      10000,
+      "浮窗天气主体可见",
+    );
+    record(
+      "浮窗统一内容区显示天气主体：蓝色描述 + 深色温度水平排列，卡片紧凑 64 高、上下留白减少",
+      !!widgetDetail &&
+        widgetDetail.width >= 120 &&
+        widgetDetail.width <= 240 &&
+        widgetDetail.width < 224 &&
+        Math.abs(widgetDetail.height - 64) <= 1 &&
+        parseFloat(widgetDetail.paddingTop) <= 10 &&
+        parseFloat(widgetDetail.paddingBottom) <= 10 &&
+        /^-?\d+°C$/.test(widgetDetail.temp) &&
+        parseFloat(widgetDetail.tempFontSize) >= 28 &&
+        widgetDetail.tempColor === "rgb(32, 33, 36)" &&
+        /^[\u4e00-\u9fa5]{1,2}$/.test(widgetDetail.desc) &&
+        widgetDetail.descColor === "rgb(59, 130, 246)" &&
+        parseFloat(widgetDetail.descFontSize) >= 28 &&
+        widgetDetail.descColor !== widgetDetail.tempColor &&
+        widgetDetail.sameRow === true &&
+        widgetDetail.stageCount === 1 &&
+        widgetDetail.slideCount === 1 &&
+        widgetDetail.rootCount === 1,
+      JSON.stringify(widgetDetail),
+    );
+    record(
+      "卡片宽度按内容自适应（无多余左右空白，最大宽度 240，内容不裁切）",
+      !!widgetDetail &&
+        Math.abs(
+          widgetDetail.width -
+            (widgetDetail.stageWidth +
+              parseFloat(widgetDetail.paddingLeft) +
+              parseFloat(widgetDetail.paddingRight) +
+              2),
+        ) <= 2 &&
+        widgetDetail.stageScrollWidth <= widgetDetail.stageClientWidth + 1,
+      JSON.stringify({
+        width: widgetDetail.width,
+        stageWidth: widgetDetail.stageWidth,
+        paddingX: [widgetDetail.paddingLeft, widgetDetail.paddingRight],
+        scroll: [widgetDetail.stageScrollWidth, widgetDetail.stageClientWidth],
+      }),
+    );
+    const positionInfo = await cdpEval(`(() => {
+      const el = document.querySelector('#anno-weather-widget');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const cr = document.querySelector('#cr-bar');
+      const crRect = cr ? cr.getBoundingClientRect() : null;
+      const crStyle = cr ? getComputedStyle(cr) : null;
+      return {
+        viewportW: window.innerWidth,
+        viewportH: window.innerHeight,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+        rightGap: window.innerWidth - r.right,
+        cr: crRect
+          ? {
+              left: crRect.left, right: crRect.right, top: crRect.top, bottom: crRect.bottom,
+              width: crRect.width, height: crRect.height,
+              position: crStyle ? crStyle.position : '',
+              zIndex: crStyle ? crStyle.zIndex : '',
+            }
+          : null,
+        overlapCr: crRect
+          ? !(r.right <= crRect.left || r.left >= crRect.right || r.bottom <= crRect.top || r.top >= crRect.bottom)
+          : false,
+      };
+    })()`);
+    record(
+      "浮窗固定在页面右上角（right 14 安全间距，位于右半区）",
+      !!positionInfo &&
+        positionInfo.rightGap >= 8 &&
+        positionInfo.rightGap <= 18 &&
+        positionInfo.left > positionInfo.viewportW / 2 &&
+        positionInfo.top < positionInfo.viewportH / 2,
+      JSON.stringify(positionInfo),
+    );
+    record(
+      "浮窗不遮挡右上角已有交互卡片（#cr-bar，顺延到其下方并保留间距）",
+      !!positionInfo &&
+        (positionInfo.cr === null ||
+          (positionInfo.overlapCr === false &&
+            positionInfo.cr.position === "fixed" &&
+            positionInfo.top >= positionInfo.cr.bottom + 6)),
+      positionInfo
+        ? JSON.stringify({ widgetTop: positionInfo.top, cr: positionInfo.cr, overlap: positionInfo.overlapCr })
+        : "positionInfo=null",
+    );
 
     // 归档/宿主页面没有被 CSS 污染
     const pageHealth = await cdpEval(`(() => {
@@ -658,8 +831,27 @@ async function main() {
     );
 
     // 截图 1：主页面 + 浮窗
-    const viewport = await cdpEval(`({ w: window.innerWidth, h: window.innerHeight })`);
+    const viewport = await cdpEval(
+      `({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 })`,
+    );
     log(`页面视口：${viewport.w}x${viewport.h}`);
+    const captureWidgetClip = async (file) => {
+      const rect = await cdpEval(`(() => {
+        const el = document.querySelector('#anno-weather-widget');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, dpr: window.devicePixelRatio || 1 };
+      })()`);
+      if (!rect) throw new Error("找不到浮窗（截图）");
+      const dpr = rect.dpr || 1;
+      const pad = 12;
+      await cdpScreenshot(file, {
+        x: Math.max(0, Math.round((rect.x - pad) * dpr)),
+        y: Math.max(0, Math.round((rect.y - pad) * dpr)),
+        width: Math.round((rect.width + pad * 2) * dpr),
+        height: Math.round((rect.height + pad * 2) * dpr),
+      });
+    };
     // 等公告页把正文加载完再截图（公告服务在沙箱里可能没有正文，等不到就照常截）
     try {
       await waitUntil(
@@ -670,19 +862,502 @@ async function main() {
     } catch {
       log("公告页正文未在 25s 内加载完（沙箱 schoolCode 为测试值），照常截图");
     }
-    await sleep(400);
+    // 截图前等浮窗回到天气主体（轮播可能正在显示提醒）
+    await waitUntil(
+      () =>
+        cdpEval(`(() => {
+          const el = document.querySelector('#anno-weather-widget');
+          const slide = el ? el.querySelector('.aw-slide--visible') : null;
+          return !!(slide && slide.querySelector('.aw-weather'));
+        })()`),
+      12000,
+      "截图前浮窗天气主体",
+    );
+    await sleep(100);
     await cdpScreenshot(path.join(SCREENSHOT_DIR, "01-main-page-widget.png"));
-    await cdpScreenshot(path.join(SCREENSHOT_DIR, "01-main-page-widget-closeup.png"), {
-      x: 0,
-      y: 0,
-      width: Math.min(360, viewport.w),
-      height: 90,
-    });
+    await captureWidgetClip(path.join(SCREENSHOT_DIR, "01-main-page-widget-closeup.png"));
     record("已保存主页面浮窗截图", true, "docs/screenshots/01-main-page-widget*.png");
 
+    // 真实运行时轮播到提醒内容并恢复天气主体（实时数据有额外提醒时才发生）
+    if (/今天(较冷|较热|有雨)/.test(widgetDetail.aria)) {
+      const widgetReminder = await waitUntil(
+        () =>
+          cdpEval(`(() => {
+            const el = document.querySelector('#anno-weather-widget');
+            if (!el) return null;
+            const slide = el.querySelector('.aw-slide--visible');
+            const reminder = slide ? slide.querySelector('.aw-reminder') : null;
+            if (!reminder) return null;
+            const icon = reminder.querySelector('.aw-reminder-icon');
+            const textEl = reminder.querySelector('.aw-reminder-text');
+            if (!icon || !textEl) return null;
+            const rect = el.getBoundingClientRect();
+            const ir = icon.getBoundingClientRect();
+            const tr = textEl.getBoundingClientRect();
+            return {
+              text: textEl.textContent,
+              width: rect.width,
+              height: rect.height,
+              kind: slide.className,
+              stageCount: el.querySelectorAll('.aw-stage').length,
+              visibleWeather: !!slide.querySelector('.aw-weather'),
+              iconColor: getComputedStyle(icon).color,
+              iconWidth: ir.width,
+              iconHeight: ir.height,
+              textFontSize: getComputedStyle(textEl).fontSize,
+              sameRow:
+                Math.abs((ir.top + ir.height / 2) - (tr.top + tr.height / 2)) <= 2 &&
+                tr.left >= ir.right - 1,
+            };
+          })()`),
+        12000,
+        "浮窗轮播到提醒内容",
+      );
+      await cdpScreenshot(path.join(SCREENSHOT_DIR, "01-main-page-widget-reminder.png"));
+      await captureWidgetClip(
+        path.join(SCREENSHOT_DIR, "01-main-page-widget-reminder-closeup.png"),
+      );
+      record(
+        "真实运行时同一内容区轮播到提醒（不再是两行，卡片高度保持 64）",
+        !!widgetReminder &&
+          /^今天(较冷|较热|有雨)$/.test(widgetReminder.text) &&
+          widgetReminder.width >= 120 &&
+          widgetReminder.width <= 240 &&
+          widgetReminder.width < 224 &&
+          Math.abs(widgetReminder.height - 64) <= 1 &&
+          widgetReminder.stageCount === 1 &&
+          widgetReminder.visibleWeather === false &&
+          widgetReminder.sameRow === true &&
+          widgetReminder.iconWidth >= 20 &&
+          widgetReminder.iconHeight >= 20 &&
+          parseFloat(widgetReminder.textFontSize) >= 24 &&
+          widgetReminder.iconColor !== "",
+        JSON.stringify(widgetReminder),
+      );
+      record(
+        "提醒内容为图标 + 文字水平排列（垂直居中、图标着色、不撑高卡片）",
+        !!widgetReminder &&
+          widgetReminder.sameRow === true &&
+          widgetReminder.iconWidth >= 20 &&
+          parseFloat(widgetReminder.textFontSize) >= 24 &&
+          Math.abs(widgetReminder.height - 64) <= 1,
+        JSON.stringify({
+          text: widgetReminder.text,
+          iconColor: widgetReminder.iconColor,
+          iconSize: [Math.round(widgetReminder.iconWidth), Math.round(widgetReminder.iconHeight)],
+          textFontSize: widgetReminder.textFontSize,
+          sameRow: widgetReminder.sameRow,
+        }),
+      );
+      record("已保存真实运行提醒截图", true, "docs/screenshots/01-main-page-widget-reminder*.png");
+
+      const weatherBack = await waitUntil(
+        () =>
+          cdpEval(`(() => {
+            const el = document.querySelector('#anno-weather-widget');
+            if (!el) return null;
+            const slide = el.querySelector('.aw-slide--visible');
+            if (!slide || !slide.querySelector('.aw-weather')) return null;
+            return { text: el.textContent, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height };
+          })()`),
+        20000,
+        "浮窗轮播恢复天气主体",
+      );
+      record(
+        "天气主体周期性恢复显示（提醒 → 天气主体）",
+        !!weatherBack && weatherBack.text.includes("°C"),
+        JSON.stringify(weatherBack),
+      );
+    } else {
+      log("实时天气当前没有额外提醒：跳过实时提醒截图（由下方夹具覆盖天气主体/提醒交替）");
+    }
+
+    // -----------------------------------------------------------------------
+    // 浮窗 UI 夹具截图（用编译产物里真实的 WIDGET_CSS + widgetHtml 渲染）
+    //   - 单条提示静态展示 / 普通天气只有描述 / 多条提示轮播两态 / fade 中间帧
+    //   - 缓存徽标 / 不可用长文案：验证不同内容长度下卡片尺寸位置不跳动
+    //   夹具只用于截图与尺寸断言，不改插件运行时的真实数据来源。
+    // -----------------------------------------------------------------------
+    const widgetUi = require(path.join(ARTIFACT_DIR, "ui", "widget.js"));
+    const labCss = widgetUi.WIDGET_CSS.replace(/#anno-weather-widget\b/g, "#anno-weather-widget-lab");
+    const labCssJson = JSON.stringify(labCss);
+    const setLab = async (html) => {
+      const htmlJson = JSON.stringify(html);
+      return cdpEval(`(() => {
+        const real = document.querySelector('#anno-weather-widget');
+        if (real) real.style.visibility = 'hidden';
+        let style = document.querySelector('#anno-weather-widget-lab-style');
+        if (!style) {
+          style = document.createElement('style');
+          style.id = 'anno-weather-widget-lab-style';
+          style.textContent = ${labCssJson};
+          document.body.appendChild(style);
+        }
+        let lab = document.querySelector('#anno-weather-widget-lab');
+        if (!lab) {
+          lab = document.createElement('div');
+          lab.id = 'anno-weather-widget-lab';
+          lab.setAttribute('role', 'button');
+          document.body.appendChild(lab);
+        }
+        lab.innerHTML = ${htmlJson};
+        const rect = lab.getBoundingClientRect();
+        const slide = lab.querySelector('.aw-slide--visible');
+        const weather = slide ? slide.querySelector('.aw-weather') : null;
+        const reminder = slide ? slide.querySelector('.aw-reminder') : null;
+        const desc = weather ? weather.querySelector('.aw-desc') : null;
+        const temp = weather ? weather.querySelector('.aw-temp') : null;
+        const icon = reminder ? reminder.querySelector('.aw-reminder-icon') : null;
+        const rtext = reminder ? reminder.querySelector('.aw-reminder-text') : null;
+        const ir = icon ? icon.getBoundingClientRect() : null;
+        const tr = rtext ? rtext.getBoundingClientRect() : null;
+        return {
+          x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+          text: lab.textContent,
+          html: lab.innerHTML,
+          descColor: desc ? getComputedStyle(desc).color : '',
+          tempColor: temp ? getComputedStyle(temp).color : '',
+          reminderClass: reminder ? reminder.className : '',
+          reminderIconColor: icon ? getComputedStyle(icon).color : '',
+          reminderIconSize: ir ? ir.width : 0,
+          reminderTextFontSize: rtext ? getComputedStyle(rtext).fontSize : '',
+          reminderTextOverflow: rtext ? getComputedStyle(rtext).textOverflow : '',
+          reminderSameRow: ir && tr
+            ? Math.abs((ir.top + ir.height / 2) - (tr.top + tr.height / 2)) <= 2 && tr.left >= ir.right - 1
+            : false,
+        };
+      })()`);
+    };
+    const captureLab = async (file) => {
+      const rect = await cdpEval(`(() => {
+        const lab = document.querySelector('#anno-weather-widget-lab');
+        if (!lab) return null;
+        const r = lab.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, dpr: window.devicePixelRatio || 1 };
+      })()`);
+      if (!rect) throw new Error("找不到浮窗 UI 夹具节点");
+      const dpr = rect.dpr || 1;
+      const pad = 12;
+      await cdpScreenshot(file, {
+        x: Math.max(0, Math.round((rect.x - pad) * dpr)),
+        y: Math.max(0, Math.round((rect.y - pad) * dpr)),
+        width: Math.round((rect.width + pad * 2) * dpr),
+        height: Math.round((rect.height + pad * 2) * dpr),
+      });
+    };
+
+    const labBaseView = {
+      revision: 0,
+      widgetTemp: "11°C",
+      widgetDesc: "阴",
+      widgetHints: [],
+      widgetBadge: "",
+    };
+    const carouselView = { ...labBaseView, widgetHints: ["今天较冷", "今天有雨"] };
+    const labCases = [
+      {
+        name: "weather-main",
+        file: "03-widget-weather-main.png",
+        html: widgetUi.widgetHtml(carouselView, { slideIndex: 0 }),
+        expect: ["阴", "11°C"],
+        weatherColors: true,
+      },
+      {
+        name: "reminder-cold",
+        file: "04-widget-reminder-cold.png",
+        html: widgetUi.widgetHtml(carouselView, { slideIndex: 1 }),
+        expect: ["今天较冷"],
+        reminderKind: "cold",
+        iconColor: "rgb(59, 130, 246)",
+      },
+      {
+        name: "reminder-rain",
+        file: "05-widget-reminder-rain.png",
+        html: widgetUi.widgetHtml(carouselView, { slideIndex: 2 }),
+        expect: ["今天有雨"],
+        reminderKind: "rain",
+        iconColor: "rgb(59, 130, 246)",
+      },
+      {
+        name: "reminder-hot",
+        file: "06-widget-reminder-hot.png",
+        html: widgetUi.widgetHtml({ ...labBaseView, widgetHints: ["今天较热"] }, { slideIndex: 1 }),
+        expect: ["今天较热"],
+        reminderKind: "hot",
+        iconColor: "rgb(249, 115, 22)",
+      },
+      {
+        name: "reminder-wind",
+        file: "07-widget-reminder-wind.png",
+        html: widgetUi.widgetHtml({ ...labBaseView, widgetHints: ["今天风大"] }, { slideIndex: 1 }),
+        expect: ["今天风大"],
+        reminderKind: "wind",
+        iconColor: "rgb(100, 116, 139)",
+      },
+      {
+        name: "cache",
+        file: "08-widget-cache.png",
+        html: widgetUi.widgetHtml({ ...carouselView, widgetBadge: "缓存" }, { slideIndex: 0 }),
+        expect: ["阴", "11°C", "缓存"],
+      },
+      {
+        name: "unavailable",
+        file: "09-widget-unavailable.png",
+        html: widgetUi.widgetHtml({ ...labBaseView, widgetTemp: "--°C", widgetDesc: "天气暂不可用" }),
+        expect: ["天气暂不可用"],
+      },
+      {
+        name: "loading",
+        file: "10-widget-loading.png",
+        html: widgetUi.widgetHtml({ ...labBaseView, widgetTemp: "--°C", widgetDesc: "加载中" }),
+        expect: ["加载中"],
+      },
+      {
+        name: "long-text",
+        file: "12-widget-long-text.png",
+        html: widgetUi.widgetHtml(
+          { ...labBaseView, widgetHints: ["这是一个特别特别长的异常提醒文案用于验证最大宽度不会被撑开"] },
+          { slideIndex: 1 },
+        ),
+        expect: ["异常提醒"],
+        longText: true,
+      },
+    ];
+    const labSizes = [];
+    const labTexts = [];
+    const labInfos = [];
+    for (const item of labCases) {
+      const info = await setLab(item.html);
+      await sleep(40);
+      await captureLab(path.join(SCREENSHOT_DIR, item.file));
+      labSizes.push({ name: item.name, x: info.x, y: info.y, width: info.width, height: info.height });
+      labInfos.push({ name: item.name, info });
+      labTexts.push({
+        name: item.name,
+        ok: item.expect.every((part) => info.text.includes(part)),
+        text: info.text,
+      });
+    }
+    // fade 中间帧：天气主体 → 今天较冷 的 enter/leave 双层，暂停在动画 80ms 处截图
+    const fadeInfo = await setLab(
+      widgetUi.widgetHtml(carouselView, { slideIndex: 1, previousSlideIndex: 0 }),
+    );
+    labSizes.push({ name: "fade", x: fadeInfo.x, y: fadeInfo.y, width: fadeInfo.width, height: fadeInfo.height });
+    const fadeAnim = await cdpEval(`(() => {
+      const lab = document.querySelector('#anno-weather-widget-lab');
+      const anims = lab && lab.getAnimations ? lab.getAnimations({ subtree: true }) : [];
+      anims.forEach((a) => {
+        try { a.pause(); a.currentTime = 80; } catch (e) {}
+      });
+      const enter = lab ? lab.querySelector('.aw-slide--enter') : null;
+      const leave = lab ? lab.querySelector('.aw-slide--leave') : null;
+      return {
+        count: anims.length,
+        names: anims.map((a) => a.animationName || ''),
+        layers: lab ? lab.querySelectorAll('.aw-slide--enter, .aw-slide--leave').length : 0,
+        enterOpacity: enter ? getComputedStyle(enter).opacity : '',
+        leaveOpacity: leave ? getComputedStyle(leave).opacity : '',
+      };
+    })()`);
+    await sleep(30);
+    await captureLab(path.join(SCREENSHOT_DIR, "11-widget-carousel-fade.png"));
+    const labReminderChecks = labCases
+      .filter((item) => item.iconColor)
+      .map((item) => {
+        const found = labInfos.find((entry) => entry.name === item.name);
+        const info = found ? found.info : {};
+        return {
+          name: item.name,
+          ok:
+            String(info.reminderClass || "").includes(`aw-reminder--${item.reminderKind}`) &&
+            info.reminderIconColor === item.iconColor &&
+            info.reminderIconSize >= 20 &&
+            info.reminderSameRow === true &&
+            parseFloat(info.reminderTextFontSize) >= 24,
+          iconColor: info.reminderIconColor,
+          iconSize: info.reminderIconSize,
+          textFontSize: info.reminderTextFontSize,
+          sameRow: info.reminderSameRow,
+        };
+      });
+    const labWeatherInfo = labInfos.find((entry) => entry.name === "weather-main");
+    const labWeatherColorsOk =
+      !!labWeatherInfo &&
+      labWeatherInfo.info.descColor === "rgb(59, 130, 246)" &&
+      labWeatherInfo.info.tempColor === "rgb(32, 33, 36)";
+    const labLongInfo = labInfos.find((entry) => entry.name === "long-text");
+    record(
+      "浮窗统一内容区夹具渲染正确（天气主体 / 提醒较冷·较热·有雨·风大 / 缓存 / 不可用 / 加载中）",
+      labTexts.every((item) => item.ok) &&
+        labWeatherColorsOk &&
+        labReminderChecks.every((item) => item.ok) &&
+        String(fadeInfo.text).includes("今天较冷") &&
+        String(fadeInfo.text).includes("11°C"),
+      JSON.stringify(labTexts),
+    );
+    record(
+      "提醒图标与文字水平排列、垂直居中（冷蓝 / 热橙 / 雨蓝 / 风灰）",
+      labReminderChecks.every((item) => item.ok),
+      JSON.stringify(labReminderChecks),
+    );
+    record(
+      "卡片高度与右边缘稳定、宽度随内容自适应（≤240，不保留明显多余留白）",
+      labSizes.every(
+        (s) =>
+          s.width >= 100 &&
+          s.width <= 240 &&
+          Math.abs(s.height - 64) <= 1 &&
+          Math.abs(s.x + s.width - (labSizes[0].x + labSizes[0].width)) <= 0.5 &&
+          Math.abs(s.y - labSizes[0].y) <= 0.5,
+      ),
+      JSON.stringify(labSizes),
+    );
+    record(
+      "异常长文本不撑开卡片（最大宽度 240、省略号收尾）",
+      !!labLongInfo &&
+        labLongInfo.info.width <= 241 &&
+        Math.abs(labLongInfo.info.height - 64) <= 1 &&
+        labLongInfo.info.reminderTextOverflow === "ellipsis",
+      JSON.stringify({
+        width: labLongInfo ? labLongInfo.info.width : 0,
+        height: labLongInfo ? labLongInfo.info.height : 0,
+        textOverflow: labLongInfo ? labLongInfo.info.reminderTextOverflow : "",
+      }),
+    );
+    record(
+      "轮播使用 fade 淡入淡出（双层 opacity 动画，非横向滑动）",
+      fadeAnim.layers === 2 &&
+        fadeAnim.count >= 2 &&
+        fadeAnim.names.includes("anno-weather-slide-in") &&
+        fadeAnim.names.includes("anno-weather-slide-out") &&
+        Number(fadeAnim.enterOpacity) > 0.3 &&
+        Number(fadeAnim.enterOpacity) < 0.7 &&
+        Number(fadeAnim.leaveOpacity) > 0.3 &&
+        Number(fadeAnim.leaveOpacity) < 0.7 &&
+        Math.abs(Number(fadeAnim.enterOpacity) + Number(fadeAnim.leaveOpacity) - 1) < 0.05,
+      JSON.stringify({
+        layers: fadeAnim.layers,
+        anims: fadeAnim.names,
+        opacity: [fadeAnim.enterOpacity, fadeAnim.leaveOpacity],
+        text: fadeInfo.text,
+      }),
+    );
+    await cdpEval(`(() => {
+      const lab = document.querySelector('#anno-weather-widget-lab');
+      if (lab) lab.remove();
+      const style = document.querySelector('#anno-weather-widget-lab-style');
+      if (style) style.remove();
+      const real = document.querySelector('#anno-weather-widget');
+      if (real) real.style.visibility = '';
+      return true;
+    })()`);
+    record("已保存浮窗内容 / 提醒 / fade / 长文本夹具截图", true, "docs/screenshots/03–12-widget-*.png");
+
+    // 窗口缩放后仍贴合右上角（520 宽视口，触发窄屏媒体查询）
+    const resizedCssW = 520;
+    const resizedCssH = 720;
+    await cdpSetViewport(
+      Math.round(resizedCssW * viewport.dpr),
+      Math.round(resizedCssH * viewport.dpr),
+    );
+    await sleep(250);
+    const resizedPos = await cdpEval(`(() => {
+      const el = document.querySelector('#anno-weather-widget');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const cr = document.querySelector('#cr-bar');
+      const crRect = cr ? cr.getBoundingClientRect() : null;
+      return {
+        viewportW: window.innerWidth,
+        viewportH: window.innerHeight,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+        rightGap: window.innerWidth - r.right,
+        crBottom: crRect ? crRect.bottom : null,
+        overlapCr: crRect
+          ? !(r.right <= crRect.left || r.left >= crRect.right || r.bottom <= crRect.top || r.top >= crRect.bottom)
+          : false,
+      };
+    })()`);
+    // 放大视口截图（1024 宽）：验证右上角定位仍成立，且不挤压公告栏标题
+    const wideCssW = 1024;
+    const wideCssH = 768;
+    await cdpSetViewport(
+      Math.round(wideCssW * viewport.dpr),
+      Math.round(wideCssH * viewport.dpr),
+    );
+    await sleep(250);
+    const widePos = await cdpEval(`(() => {
+      const el = document.querySelector('#anno-weather-widget');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        viewportW: window.innerWidth,
+        viewportH: window.innerHeight,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+        rightGap: window.innerWidth - r.right,
+      };
+    })()`);
+    await cdpScreenshot(path.join(SCREENSHOT_DIR, "13-main-page-widget-resized.png"));
+    // 恢复原视口尺寸（按物理像素换算，避免残留缩放状态影响后续 Modal 断言）
+    await cdpSetViewport(
+      Math.round(viewport.w * viewport.dpr),
+      Math.round(viewport.h * viewport.dpr),
+    );
+    await sleep(300);
+    const restoredViewport = await cdpEval(`({ w: window.innerWidth, h: window.innerHeight })`);
+    record(
+      "窗口缩放到 520 宽后仍贴合右上方（right 安全间距、位于右半区、不遮挡 #cr-bar）",
+      !!resizedPos &&
+        Math.abs(resizedPos.viewportW - resizedCssW) <= 2 &&
+        resizedPos.rightGap >= 8 &&
+        resizedPos.rightGap <= 16 &&
+        resizedPos.left > resizedPos.viewportW / 2 &&
+        resizedPos.top < resizedPos.viewportH / 2 &&
+        resizedPos.overlapCr === false &&
+        (resizedPos.crBottom === null || resizedPos.top >= resizedPos.crBottom + 6),
+      JSON.stringify(resizedPos),
+    );
+    record(
+      "窗口放大到 1024 宽后仍贴合右上角（right 14 安全间距，位于右半区）",
+      !!widePos &&
+        Math.abs(widePos.viewportW - wideCssW) <= 2 &&
+        widePos.rightGap >= 8 &&
+        widePos.rightGap <= 18 &&
+        widePos.left > widePos.viewportW / 2 &&
+        widePos.top < widePos.viewportH / 2,
+      JSON.stringify(widePos),
+    );
+    record(
+      "缩放测试后恢复原视口（后续 Modal 与 reload 验证不受影响）",
+      Math.abs(restoredViewport.w - viewport.w) <= 2 &&
+        Math.abs(restoredViewport.h - viewport.h) <= 2,
+      JSON.stringify({ restored: restoredViewport, expected: { w: viewport.w, h: viewport.h } }),
+    );
+    record(
+      "已保存窗口缩放后右上角截图（1024 宽视口）",
+      true,
+      "docs/screenshots/13-main-page-widget-resized.png",
+    );
+
     // 真实鼠标点击浮窗中心
-    const centerX = widgetInfo.x + widgetInfo.width / 2;
-    const centerY = widgetInfo.y + widgetInfo.height / 2;
+    const clickRect = await cdpEval(`(() => {
+      const el = document.querySelector('#anno-weather-widget');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    })()`);
+    if (!clickRect) throw new Error("点击前找不到浮窗");
+    const centerX = clickRect.x + clickRect.width / 2;
+    const centerY = clickRect.y + clickRect.height / 2;
     await cdpClick(centerX, centerY);
     log(`已用真实鼠标事件点击浮窗中心（${Math.round(centerX)}, ${Math.round(centerY)}）`);
 
@@ -874,6 +1549,401 @@ async function main() {
     }
     record("已保存天气详情 Modal 截图", true, "docs/screenshots/02-weather-modal*.png");
 
+    // -----------------------------------------------------------------------
+    // 五个分页：导航文案 / 切换 / 布局稳定 / 设置持久化 / 截图（未来 · 趋势 · 空气 · 设置）
+    // -----------------------------------------------------------------------
+    const modalContentExpr =
+      'document.querySelector(\'[data-anno-modal][data-anno-plugin="anno-weather"] [data-anno-modal-content]\')';
+
+    const navLabels = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      if (!content) return null;
+      return Array.from(content.querySelectorAll('.tab')).map((tab) => {
+        const span = tab.querySelector('span');
+        const r = tab.getBoundingClientRect();
+        return {
+          label: span ? span.textContent : tab.textContent,
+          width: Math.round(r.width),
+          x: r.x + r.width / 2,
+          y: r.y + r.height / 2,
+          active: tab.classList.contains('tab--active'),
+        };
+      });
+    })()`);
+    record(
+      "导航文案统一为 今日 / 未来 / 趋势 / 空气 / 设置（「空气质量」→「空气」），五个标签等宽",
+      Array.isArray(navLabels) &&
+        navLabels.map((t) => t.label).join("/") === "今日/未来/趋势/空气/设置" &&
+        navLabels[0].active === true &&
+        navLabels.every((t) => Math.abs(t.width - navLabels[0].width) <= 1),
+      JSON.stringify(navLabels ? navLabels.map((t) => ({ label: t.label, width: t.width })) : null),
+    );
+
+    const panelMetrics = () =>
+      cdpEval(`(() => {
+        const panel = document.querySelector('[data-anno-modal][data-anno-plugin="anno-weather"] [data-anno-modal-panel]');
+        const content = ${modalContentExpr};
+        const ui = content ? content.querySelector('.weather-ui') : null;
+        if (!panel || !content || !ui) return null;
+        const pr = panel.getBoundingClientRect();
+        const ur = ui.getBoundingClientRect();
+        return {
+          panelW: Math.round(pr.width),
+          panelH: Math.round(pr.height),
+          uiW: Math.round(ur.width),
+          uiH: Math.round(ur.height),
+          scrollW: content.scrollWidth,
+          clientW: content.clientWidth,
+          scrollH: content.scrollHeight,
+          clientH: content.clientHeight,
+        };
+      })()`);
+    const metricsToday = await panelMetrics();
+
+    const captureModalPanel = async (file) => {
+      const rect = await cdpEval(`(() => {
+        const panel = document.querySelector('[data-anno-modal][data-anno-plugin="anno-weather"] [data-anno-modal-panel]');
+        if (!panel) return null;
+        const r = panel.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, dpr: window.devicePixelRatio || 1 };
+      })()`);
+      if (!rect) throw new Error("找不到 Modal 面板（分页截图）");
+      const dpr = rect.dpr || 1;
+      await cdpScreenshot(file, {
+        x: Math.max(0, Math.round(rect.x * dpr)),
+        y: Math.max(0, Math.round(rect.y * dpr)),
+        width: Math.round(rect.width * dpr),
+        height: Math.round(rect.height * dpr),
+      });
+    };
+
+    /**
+     * 取元素内部一个「真实命中它」的视口坐标。
+     * 小窗口下 #anno-weather-ui-host 有 CSS zoom（0.94），此时 getBoundingClientRect 与
+     * elementFromPoint 的坐标系不一致，直接取矩形中心可能落在 3px 间隙上；这里在矩形内扫描，
+     * 找到 elementFromPoint 命中的点，保证触发的是元素本身的 click。
+     */
+    const clickPointOf = (selector) =>
+      cdpEval(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        for (let dy = 0; dy <= r.height / 2; dy += 4) {
+          for (let dx = 0; dx <= r.width / 2; dx += 4) {
+            for (const corner of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+              const x = r.x + r.width / 2 + dx * corner[0];
+              const y = r.y + r.height / 2 + dy * corner[1];
+              const hit = document.elementFromPoint(x, y);
+              if (hit === el || (hit && el.contains(hit))) return { x, y };
+            }
+          }
+        }
+        return null;
+      })()`);
+
+    const switchTab = async (index, key) => {
+      const pos = await clickPointOf(
+        `[data-anno-modal][data-anno-plugin="anno-weather"] .tab:nth-of-type(${index + 1})`,
+      );
+      if (!pos) throw new Error("找不到标签：" + index);
+      await cdpClick(pos.x, pos.y);
+      await waitUntil(
+        () =>
+          cdpEval(`(() => {
+            const content = ${modalContentExpr};
+            if (!content) return false;
+            if (${index} === 0) {
+              const hero = content.querySelector('.hero');
+              const visiblePages = content.querySelectorAll('.awu-page--visible').length;
+              return !!hero && getComputedStyle(hero).display !== 'none' && visiblePages === 0;
+            }
+            const page = content.querySelector('[data-page="${key}"]');
+            if (!page) return false;
+            const hero = content.querySelector('.hero');
+            return (
+              page.classList.contains('awu-page--visible') &&
+              getComputedStyle(page).display !== 'none' &&
+              !!hero &&
+              getComputedStyle(hero).display === 'none'
+            );
+          })()`),
+        6000,
+        "切换到 " + key + " 页",
+      );
+    };
+
+    // ---- 未来 ----
+    await switchTab(1, "future");
+    const futureInfo = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content.querySelector('[data-page="future"]');
+      const rows = Array.from(page.querySelectorAll('.awu-day'));
+      return {
+        height: Math.round(page.getBoundingClientRect().height),
+        rowCount: rows.length,
+        tags: rows.map((r) => (r.querySelector('.awu-day__tag') || {}).textContent || ''),
+        dates: rows.map((r) => (r.querySelector('.awu-day__md') || {}).textContent || ''),
+        descs: rows.map((r) => (r.querySelector('.awu-day__desc') || {}).textContent || ''),
+        rains: rows.map((r) => (r.querySelector('.awu-day__rain') || {}).textContent || ''),
+        mins: rows.map((r) => (r.querySelector('.awu-day__min') || {}).textContent || ''),
+        maxs: rows.map((r) => (r.querySelector('.awu-day__max') || {}).textContent || ''),
+        icons: rows.map((r) => {
+          const use = r.querySelector('use');
+          return use ? use.getAttribute('href') : '';
+        }),
+        todayIndex: rows.findIndex((r) => r.classList.contains('awu-day--today')),
+        title: (page.querySelector('.awu-card__title') || {}).textContent || '',
+      };
+    })()`);
+    record(
+      "「未来」页：7 天列表（日期+星期/图标/天气描述/降水概率/最低最高温度），今天高亮",
+      !!futureInfo &&
+        Math.abs(futureInfo.height - 696) <= 1 &&
+        futureInfo.rowCount === 7 &&
+        futureInfo.todayIndex === 0 &&
+        /^今天$/.test(futureInfo.tags[0]) &&
+        futureInfo.dates.every((d) => /^\d+月\d+日$/.test(d)) &&
+        futureInfo.descs.every((d) => d.length > 0) &&
+        futureInfo.mins.every((t) => t === "—" || /^-?\d+°$/.test(t)) &&
+        futureInfo.maxs.every((t) => t === "—" || /^-?\d+°$/.test(t)) &&
+        futureInfo.rains.every((t) => t === "—" || /^降水 \d+%$/.test(t)) &&
+        futureInfo.icons.every((h) => /^#w-|^#wx-/.test(String(h))),
+      JSON.stringify(futureInfo),
+    );
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "14-modal-future.png"));
+    const metricsFuture = await panelMetrics();
+
+    // ---- 趋势 ----
+    await switchTab(2, "trend");
+    const trendInfo = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content.querySelector('[data-page="trend"]');
+      const svgs = Array.from(page.querySelectorAll('svg.awu-chart__svg'));
+      return {
+        height: Math.round(page.getBoundingClientRect().height),
+        cards: page.querySelectorAll('.awu-card').length,
+        titles: Array.from(page.querySelectorAll('.awu-card__title')).map((t) => t.textContent),
+        svgCount: svgs.length,
+        paths: svgs.map((s) => s.querySelectorAll('path').length),
+        circles: svgs.map((s) => s.querySelectorAll('circle').length),
+        rects: svgs.map((s) => s.querySelectorAll('rect').length),
+        texts: svgs.map((s) => s.querySelectorAll('text').length),
+      };
+    })()`);
+    record(
+      "「趋势」页：逐小时温度 / 每日高低温 / 降水概率三张图，全部由真实数据绘制",
+      !!trendInfo &&
+        Math.abs(trendInfo.height - 696) <= 1 &&
+        trendInfo.cards === 3 &&
+        trendInfo.svgCount === 3 &&
+        trendInfo.paths[0] >= 2 &&
+        trendInfo.circles[0] >= 2 &&
+        trendInfo.texts.every((n) => n >= 4) &&
+        trendInfo.rects[2] >= 1,
+      JSON.stringify(trendInfo),
+    );
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "15-modal-trend.png"));
+    const metricsTrend = await panelMetrics();
+
+    // ---- 空气 ----
+    await switchTab(3, "air");
+    const airPageInfo = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content.querySelector('[data-page="air"]');
+      const pollutants = Array.from(page.querySelectorAll('.awu-pollutant')).map((p) => ({
+        name: (p.querySelector('.awu-pollutant__name') || {}).textContent || '',
+        value: (p.querySelector('.awu-pollutant__value') || {}).textContent || '',
+        unit: (p.querySelector('.awu-pollutant__unit') || {}).textContent || '',
+      }));
+      return {
+        height: Math.round(page.getBoundingClientRect().height),
+        aqi: (page.querySelector('.awu-air__value') || {}).textContent || '',
+        pill: (page.querySelector('.awu-air__pill') || {}).textContent || '',
+        primary: (page.querySelector('.awu-air__primary-value') || {}).textContent || '',
+        segs: page.querySelectorAll('.awu-air__seg').length,
+        markers: page.querySelectorAll('.awu-air__marker').length,
+        pollutants,
+        note: (page.querySelector('.awu-air__note') || {}).textContent || '',
+      };
+    })()`);
+    record(
+      "「空气」页：AQI + 等级 + 首要污染物 + 六项污染物浓度（缺失时显示「暂无数据」/「—」）",
+      !!airPageInfo &&
+        Math.abs(airPageInfo.height - 696) <= 1 &&
+        (airPageInfo.aqi === "—" || /^\d+$/.test(airPageInfo.aqi)) &&
+        airPageInfo.pill.length > 0 &&
+        airPageInfo.primary.length > 0 &&
+        airPageInfo.segs === 6 &&
+        airPageInfo.markers === (airPageInfo.aqi === "—" ? 0 : 1) &&
+        airPageInfo.pollutants.length === 6 &&
+        airPageInfo.pollutants.map((p) => p.name).join(",") === "PM2.5,PM10,O₃,NO₂,SO₂,CO" &&
+        airPageInfo.pollutants.every((p) => p.value === "—" || /^\d+$/.test(p.value)) &&
+        airPageInfo.pollutants.every((p) => p.unit === "μg/m³"),
+      JSON.stringify({
+        state: airPageInfo.aqi === "—" ? "missing" : "available",
+        aqi: airPageInfo.aqi,
+        pill: airPageInfo.pill,
+        primary: airPageInfo.primary,
+        pollutants: airPageInfo.pollutants.map((p) => p.name + "=" + p.value),
+      }),
+    );
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "16-modal-air.png"));
+    const metricsAir = await panelMetrics();
+
+    // ---- 设置（默认回显）----
+    await switchTab(4, "setting");
+    const settingInfo = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content.querySelector('[data-page="setting"]');
+      return {
+        height: Math.round(page.getBoundingClientRect().height),
+        buttons: Array.from(page.querySelectorAll('[data-setting]')).map((b) => ({
+          setting: b.getAttribute('data-setting'),
+          value: b.getAttribute('data-value'),
+          active: b.classList.contains('awu-seg__btn--active'),
+        })),
+        location: (page.querySelector('.awu-setting__location') || {}).textContent || '',
+        updated: (page.querySelector('.awu-setting__updated') || {}).textContent || '',
+        state: (page.querySelector('.awu-setting__state') || {}).textContent || '',
+        note: (page.querySelector('.awu-setting__note') || {}).textContent || '',
+      };
+    })()`);
+    const activeSetting = (info, setting) =>
+      (info ? info.buttons.filter((b) => b.setting === setting && b.active) : []).map((b) => b.value);
+    record(
+      "「设置」页：仅当前可用设置项（更新间隔 / 浮窗提醒）+ 当前信息；默认值正确回显",
+      !!settingInfo &&
+        Math.abs(settingInfo.height - 696) <= 1 &&
+        settingInfo.buttons.length === 5 &&
+        activeSetting(settingInfo, "refresh").join(",") === "10" &&
+        activeSetting(settingInfo, "reminders").join(",") === "on" &&
+        settingInfo.location === "海口美兰区" &&
+        /^\d+月\d+日 \d{2}:\d{2}/.test(settingInfo.updated) &&
+        settingInfo.state === "实时数据" &&
+        settingInfo.note.length > 0,
+      JSON.stringify(settingInfo),
+    );
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "17-modal-setting.png"));
+    const metricsSetting = await panelMetrics();
+
+    record(
+      "分页切换后布局稳定（面板/画布尺寸一致、画布无滚动、每页内容高度同为 696）",
+      !!metricsToday &&
+        !!metricsFuture &&
+        !!metricsTrend &&
+        !!metricsAir &&
+        !!metricsSetting &&
+        [metricsFuture, metricsTrend, metricsAir, metricsSetting].every(
+          (m) =>
+            m.panelW === metricsToday.panelW &&
+            m.panelH === metricsToday.panelH &&
+            m.uiW === metricsToday.uiW &&
+            m.uiH === metricsToday.uiH &&
+            m.scrollW <= m.clientW + 1 &&
+            m.scrollH <= m.clientH + 1,
+        ) &&
+        metricsToday.scrollW <= metricsToday.clientW + 1 &&
+        metricsToday.scrollH <= metricsToday.clientH + 1,
+      JSON.stringify({
+        today: metricsToday,
+        future: metricsFuture,
+        trend: metricsTrend,
+        air: metricsAir,
+        setting: metricsSetting,
+      }),
+    );
+
+    // ---- 设置交互：点选 30 分钟与关闭浮窗提醒 → 立即保存 + 立即生效 ----
+    const clickSettingButton = async (selector) => {
+      const pos = await clickPointOf(selector);
+      if (!pos) throw new Error("找不到设置按钮：" + selector);
+      await cdpClick(pos.x, pos.y);
+    };
+    const readSettingsOnDisk = () => {
+      try {
+        const raw = JSON.parse(
+          fs.readFileSync(path.join(DATA_DIR, "plugin-data", `${PLUGIN_ID}.json`), "utf8"),
+        );
+        return raw["weather.settings.v1"] || null;
+      } catch {
+        return null;
+      }
+    };
+    const settingSelector = (setting, value) =>
+      `[data-anno-modal][data-anno-plugin="anno-weather"] [data-setting="${setting}"][data-value="${value}"]`;
+    const activeValues = async (setting) =>
+      cdpEval(`(() => {
+        const content = ${modalContentExpr};
+        if (!content) return [];
+        return Array.from(content.querySelectorAll('[data-setting="${setting}"]'))
+          .filter((b) => b.classList.contains('awu-seg__btn--active'))
+          .map((b) => b.getAttribute('data-value'));
+      })()`);
+    const widgetAriaBefore = await cdpEval(
+      `(() => { const el = document.querySelector('#anno-weather-widget'); return el ? el.getAttribute('aria-label') || '' : ''; })()`,
+    );
+
+    await clickSettingButton(settingSelector("refresh", "30"));
+    await waitUntil(
+      async () => (await activeValues("refresh")).join(",") === "30",
+      5000,
+      "设置页回显 30 分钟",
+    );
+    const settingsAfterRefresh = await waitUntil(
+      () => {
+        const s = readSettingsOnDisk();
+        return s && s.refreshMinutes === 30 ? s : null;
+      },
+      5000,
+      "刷新间隔设置写入 anno.storage",
+    );
+    record(
+      "设置页「天气更新间隔」改为 30 分钟：立即写入 anno.storage 并生效（插件日志确认）",
+      !!settingsAfterRefresh &&
+        settingsAfterRefresh.refreshMinutes === 30 &&
+        /天气更新间隔已调整为 30 分钟/.test(readRunLog()),
+      JSON.stringify(settingsAfterRefresh),
+    );
+
+    await clickSettingButton(settingSelector("reminders", "off"));
+    await waitUntil(
+      async () => (await activeValues("reminders")).join(",") === "off",
+      5000,
+      "设置页回显关闭浮窗提醒",
+    );
+    const settingsAfterReminders = await waitUntil(
+      () => {
+        const s = readSettingsOnDisk();
+        return s && s.widgetReminders === false ? s : null;
+      },
+      5000,
+      "浮窗提醒开关写入 anno.storage",
+    );
+    const widgetAriaAfter = await waitUntil(
+      () =>
+        cdpEval(`(() => {
+          const el = document.querySelector('#anno-weather-widget');
+          if (!el) return null;
+          const aria = el.getAttribute('aria-label') || '';
+          if (!aria) return null;
+          // 关闭提醒后浮窗只剩天气主体（不含「今天较冷/较热/有雨」提示）
+          return /今天(较冷|较热|有雨)/.test(aria) ? null : aria;
+        })()`),
+      5000,
+      "浮窗立即移除提醒内容",
+    );
+    record(
+      "设置页「浮窗天气提醒」关闭：立即写入 anno.storage，浮窗立即只剩天气主体",
+      !!settingsAfterReminders &&
+        settingsAfterReminders.widgetReminders === false &&
+        /浮窗天气提醒已关闭/.test(readRunLog()) &&
+        !!widgetAriaAfter,
+      JSON.stringify({ settings: settingsAfterReminders, ariaBefore: widgetAriaBefore, ariaAfter: widgetAriaAfter }),
+    );
+
+    // 切回今日（后续关闭 / 重开 / reload 验证沿用原流程）
+    await switchTab(0, "today");
+
     // 关闭 Modal：真实点击宿主外壳的关闭按钮
     const closeInfo = await cdpEval(`(() => {
       const btn = document.querySelector('[data-anno-modal][data-anno-plugin="anno-weather"] [data-anno-modal-close]');
@@ -907,6 +1977,176 @@ async function main() {
       "再次打开详情 Modal",
     );
     record("再次点击浮窗可重新打开同一个 Modal（不重复创建）", true);
+
+    // 重新打开后仍回显已保存的设置（30 分钟 / 关闭提醒）→ 验证「初始化时正确回显」
+    await switchTab(4, "setting");
+    const settingReopened = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      if (!content) return null;
+      const page = content.querySelector('[data-page="setting"]');
+      if (!page || !page.classList.contains('awu-page--visible')) return null;
+      return Array.from(page.querySelectorAll('[data-setting]'))
+        .filter((b) => b.classList.contains('awu-seg__btn--active'))
+        .map((b) => b.getAttribute('data-setting') + '=' + b.getAttribute('data-value'));
+    })()`);
+    record(
+      "重新打开 Modal 后设置页回显已保存配置（30 分钟 / 关闭提醒）",
+      Array.isArray(settingReopened) &&
+        settingReopened.includes("refresh=30") &&
+        settingReopened.includes("reminders=off"),
+      JSON.stringify(settingReopened),
+    );
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "18-modal-setting-echo.png"));
+    await switchTab(0, "today");
+
+    // -----------------------------------------------------------------------
+    // 无数据 / 部分数据夹具截图（用编译产物里真实的 render*Page 渲染，只是替换容器内容）
+    // -----------------------------------------------------------------------
+    const pagesUi = require(path.join(ARTIFACT_DIR, "ui", "pages.js"));
+    const pollutantNames = ["PM2.5", "PM10", "O₃", "NO₂", "SO₂", "CO"];
+    const emptyView = {
+      hours: Array.from({ length: 6 }, (_, i) => ({
+        label: i === 0 ? "现在" : "—",
+        tempText: "—",
+        icon: "unknown",
+        temperature: null,
+        precipProbability: null,
+      })),
+      days: [],
+      air: {
+        available: false,
+        aqi: null,
+        aqiText: "—",
+        category: "暂无数据",
+        level: "unknown",
+        primaryText: "—",
+        pollutants: pollutantNames.map((name, i) => ({ key: "p" + i, name, valueText: "—" })),
+      },
+      emptyText: "天气数据暂不可用，请稍后重试。",
+    };
+    const partialDays = [
+      {
+        dateText: "12月27日", tagText: "今天", isToday: true, icon: "partly", text: "多云",
+        min: 13, max: 16, minText: "13°", maxText: "16°",
+        precipProbability: null, precipText: "—",
+      },
+      {
+        dateText: "12月28日", tagText: "明天", isToday: false, icon: "unknown", text: "未知",
+        min: null, max: 21, minText: "—", maxText: "21°",
+        precipProbability: null, precipText: "—",
+      },
+    ];
+    const partialView = {
+      hours: [
+        { label: "现在", tempText: "15°", icon: "partly", temperature: 15, precipProbability: null },
+        { label: "15时", tempText: "—", icon: "unknown", temperature: null, precipProbability: null },
+        { label: "16时", tempText: "14°", icon: "rain", temperature: 14, precipProbability: 50 },
+        { label: "17时", tempText: "—", icon: "unknown", temperature: null, precipProbability: null },
+        { label: "18时", tempText: "—", icon: "unknown", temperature: null, precipProbability: null },
+        { label: "19时", tempText: "—", icon: "unknown", temperature: null, precipProbability: null },
+      ],
+      days: partialDays,
+      air: {
+        available: true,
+        aqi: 132,
+        aqiText: "132",
+        category: "轻度污染",
+        level: "light",
+        primaryText: "PM2.5",
+        pollutants: [
+          { key: "pm25", name: "PM2.5", valueText: "100" },
+          { key: "pm10", name: "PM10", valueText: "120" },
+          { key: "o3", name: "O₃", valueText: "96" },
+          { key: "no2", name: "NO₂", valueText: "—" },
+          { key: "so2", name: "SO₂", valueText: "—" },
+          { key: "co", name: "CO", valueText: "—" },
+        ],
+      },
+      emptyText: "正在获取天气数据…",
+    };
+    const injectPageHtml = async (key, html) =>
+      cdpEval(`(() => {
+        const content = ${modalContentExpr};
+        const page = content ? content.querySelector('[data-page="${key}"]') : null;
+        if (!page) return false;
+        page.innerHTML = ${JSON.stringify(html)};
+        return true;
+      })()`);
+
+    await injectPageHtml("future", pagesUi.renderFuturePage(emptyView));
+    await switchTab(1, "future");
+    const futureEmpty = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content ? content.querySelector('[data-page="future"]') : null;
+      return page ? { text: page.textContent, empty: page.querySelectorAll('.awu-empty').length, rows: page.querySelectorAll('.awu-day').length } : null;
+    })()`);
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "19-modal-future-empty.png"));
+
+    await injectPageHtml("trend", pagesUi.renderTrendPage(emptyView));
+    await switchTab(2, "trend");
+    const trendEmpty = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content ? content.querySelector('[data-page="trend"]') : null;
+      return page ? { text: page.textContent, svg: page.querySelectorAll('svg.awu-chart__svg').length } : null;
+    })()`);
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "20-modal-trend-empty.png"));
+
+    await injectPageHtml("air", pagesUi.renderAirPage(partialView));
+    await switchTab(3, "air");
+    const airPartial = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content ? content.querySelector('[data-page="air"]') : null;
+      if (!page) return null;
+      return {
+        aqi: (page.querySelector('.awu-air__value') || {}).textContent || '',
+        pill: (page.querySelector('.awu-air__pill') || {}).textContent || '',
+        level: (page.querySelector('.awu-air__pill') || {}).className || '',
+        missing: page.querySelectorAll('.awu-pollutant__value--none').length,
+        marker: page.querySelectorAll('.awu-air__marker').length,
+      };
+    })()`);
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "21-modal-air-partial.png"));
+
+    await injectPageHtml("future", pagesUi.renderFuturePage(partialView));
+    await switchTab(1, "future");
+    const futurePartial = await cdpEval(`(() => {
+      const content = ${modalContentExpr};
+      const page = content ? content.querySelector('[data-page="future"]') : null;
+      if (!page) return null;
+      const rows = Array.from(page.querySelectorAll('.awu-day'));
+      return {
+        rows: rows.length,
+        minTexts: rows.map((r) => (r.querySelector('.awu-day__min') || {}).textContent || ''),
+        maxTexts: rows.map((r) => (r.querySelector('.awu-day__max') || {}).textContent || ''),
+        rains: rows.map((r) => (r.querySelector('.awu-day__rain') || {}).textContent || ''),
+      };
+    })()`);
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "22-modal-future-partial.png"));
+
+    record(
+      "无数据 / 部分数据夹具：空状态简洁、缺失显示「—」、不画伪造曲线、不显示 0",
+      !!futureEmpty &&
+        futureEmpty.rows === 0 &&
+        futureEmpty.empty === 1 &&
+        futureEmpty.text.includes("暂无预报数据") &&
+        futureEmpty.text.includes("天气数据暂不可用") &&
+        !!trendEmpty &&
+        trendEmpty.svg === 0 &&
+        trendEmpty.text.includes("暂无趋势数据") &&
+        !!airPartial &&
+        airPartial.aqi === "132" &&
+        airPartial.pill === "轻度污染" &&
+        airPartial.level.includes("awu-air__pill--light") &&
+        airPartial.missing === 3 &&
+        airPartial.marker === 1 &&
+        !!futurePartial &&
+        futurePartial.rows === 2 &&
+        futurePartial.minTexts.join(",") === "13°,—" &&
+        futurePartial.maxTexts.join(",") === "16°,21°" &&
+        futurePartial.rains.join(",") === "—,—",
+      JSON.stringify({ futureEmpty, trendEmpty, airPartial, futurePartial }),
+    );
+    log("已保存无数据 / 部分数据夹具截图：19–22-modal-*.png");
 
     // 页面 reload：旧文档句柄失效 → 插件应在新的就绪周期重新挂载浮窗
     await cdpEval(`location.reload(); true`);
