@@ -44,8 +44,9 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 | `humidity` | `number \| null` | 相对湿度 % |
 | `code` / `text` / `icon` | `number \| null` / `string` / `WeatherIconKind` | WMO 天气码 / 中文描述 / 图形类别 |
 | `windKmh` / `windDirectionDeg` / `windGustKmh` | `number \| null` | 风速 km/h / 风向角度 / 阵风 km/h |
+| `cloudCover` / `uvIndex` | `number \| null` | 云量 % / 当前紫外线指数（缺失 `null`，界面显示 `—`；不登记到 `missing`） |
 | `hourly` | `HourlyPoint[]` | **未来 6 小时（含当前小时）**：`{ time, hour, temperature, code, icon, precipProbability, precipMm }` |
-| `daily` | `DailyPoint[]` | 今天起最多 7 天（`FORECAST_DAYS`）：`{ date, code, icon, max, min, precipSum, precipProbabilityMax }` |
+| `daily` | `DailyPoint[]` | 今天起最多 7 天（`FORECAST_DAYS`）：`{ date, code, icon, max, min, precipSum, precipProbabilityMax, sunrise, sunset, uvIndexMax }`（后三项缺失 `null`） |
 | `air` | `AirQuality \| null` | `{ aqi, category, pm25, pm10, o3, no2, so2, co }`（AQI 为中国标准 HJ 633-2012：六项 IAQI 取最大；缺项 `null` 不参与计算） |
 | `missing` | `string[]` | 缺失/不可用的数据项中文名（如 `当前气温`、`空气质量`）；非空 = 数据不完整 |
 
@@ -64,18 +65,24 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 
 ## 4. 派生（`analysis.ts`）与视图（`view.ts`）
 
-`WeatherAnalysis`（纯计算，不依赖 UI）：`comfort` / `outlook` / `alerts[]` / `alertText` /
-`alertKind` / `alertCount` / `rainText` / `tempRangeText` / `windText` / `airText` / `complete` / `missing`。
+`WeatherAnalysis`（纯计算，不依赖 UI）：`summaryTop`（降水概率 / 降水量）/ `summaryBottom`（湿度 / 云量）/
+`alerts[]` / `alertText` / `alertKind` / `alertCount` / `rainText` / `tempRangeText` / `windText` / `airText` /
+`complete` / `missing`。
+
+> 口径：**只客观呈现事实，不代替使用者下结论**（用户最终口径第 3 条）。原 `comfort` / `outlook`
+> （体感舒适度、天气偏冷等主观评价）已删除，`alerts` 文案里的「建议携带雨具 / 注意防风 / 建议减少户外活动」
+> 等建议一并删除，只保留数值与时刻。
 
 分析规则（确定性启发式，全部基于真实数值，缺失时给 `—` 或说明）：
 
 | 规则 | 判据 |
 |---|---|
-| 体感分档 | 体感温度（缺失时用气温）：<5 寒冷 / <12 偏冷 / <19 凉爽 / <26 总体舒适 / <32 偏热 / ≥32 炎热 |
-| 降水提醒 | 未来 6 小时内首个 `precipProbability ≥ 50%` 的小时（给小时 + 概率）；否则当日 `precipProbabilityMax ≥ 50%` 或 `precipSum ≥ 1mm` 给汇总提醒 |
-| 大风提醒 | 阵风蒲福等级 ≥ 6 级 |
-| 温度提醒 | 最高 ≥ 35℃ 或最低 ≤ 0℃ |
-| 空气质量提醒 | AQI > 100 |
+| 主卡摘要第一行 | 当日 `precipProbabilityMax` → `降水概率最高 N%`；缺则 `预计降水 X mm`；再缺 `降水概率 —` |
+| 主卡摘要第二行 | `湿度 N% · 云量 N%`（缺失项跳过，全缺给 `湿度 — · 云量 —`） |
+| 降水提醒 | 未来 6 小时内首个 `precipProbability ≥ 50%` 的小时 → `HH:00 起降水概率 N%`；否则当日 `precipProbabilityMax ≥ 50%` 或 `precipSum ≥ 1mm` → `降水概率最高 N%` / `预计降水量 X mm` |
+| 大风提醒 | 阵风蒲福等级 ≥ 6 级 → `阵风可达 N 级` |
+| 温度提醒 | 最高 ≥ 35℃ → `最高气温 N°`；最低 ≤ 0℃ → `最低气温 N°` |
+| 空气质量提醒 | AQI > 100 → `空气质量<等级>（AQI N）` |
 | 降水详情 | 有高概率小时 → `HH:00 后有雨，预计 X mm`；否则 `今天无明显降水（N%）` |
 | 风力详情 | `<方位> <等级>级，阵风 <等级>级` |
 | 空气质量详情 | `<等级>（AQI <值>）`；无数据 → `暂无数据` |
@@ -83,8 +90,9 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 | 浮窗本地提示 | 体感（缺失用气温）<12℃ → `今天较冷`；≥26℃ → `今天较热`；当天 `precipSum ≥ 0.1mm` 或 `precipProbabilityMax ≥ 50%` 或任一逐小时降水概率 ≥50% / 降水量 >0 → `今天有雨`。这些是本地判断，不是官方预警；有提醒时浮窗在同一内容区与天气主体 fade 交替显示，多条提醒依次轮播，无提醒静态显示天气主体 |
 
 `WeatherView`（界面直接可用的文本）：`widgetIcon/widgetTemp/widgetDesc/widgetHints/widgetBadge`、
-`heroIcon/heroTempText/heroPill/heroMeta/heroSummaryHtml`、`alertCountText/alertText/alertKind`、
-`hours[6]`、`detailRain/detailTemp/detailWind/detailAir`、`sourceText/updatedText`、`revision`。
+`heroIcon/heroTempText/heroPill/heroMeta/heroSummaryHtml`、`scene`（`{ weather, night }`）、
+`alertCountText/alertText/alertKind`、`hours[6]`、`detailRain/detailTemp/detailWind/detailAir`、
+`facts`（`humidityText/uvText/uvSub/sunText/cloudText`）、`sourceText/updatedText`、`revision`。
 其中 `widgetTemp` 带 `°C` 单位；`widgetHints` 是本地天气提示数组（与天气主体共用统一内容区交替轮播）；
 `widgetBadge` 是状态徽标（如 `缓存`，空串不显示）。
 

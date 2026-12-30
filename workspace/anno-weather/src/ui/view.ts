@@ -10,7 +10,7 @@
  * 只包含真实数据或明确的缺失占位（null → 「—」），不编造数值与评价。
  */
 
-import { primaryPollutantOf, weatherCodeText } from "../weather/codes";
+import { primaryPollutantOf, uvLevelOf, weatherCodeText } from "../weather/codes";
 import { DEFAULT_LOCATION } from "../weather/client";
 import { analyzeWeather, fmtNumber, fmtTemp, type WeatherAnalysis } from "../weather/analysis";
 import {
@@ -98,6 +98,20 @@ export interface SettingsView {
   dataStateText: string;
 }
 
+/** 今日客观指标（全部是数值/时刻，不含任何行动建议） */
+export interface TodayFactsView {
+  /** 相对湿度："73%" 或 "—" */
+  humidityText: string;
+  /** 当前紫外线指数："1.1" 或 "—" */
+  uvText: string;
+  /** 紫外线档位 + 今日峰值："弱 · 今日最高 5.6（中等）" 或 "—" */
+  uvSub: string;
+  /** 日出 / 日落："07:12 / 18:09" 或 "—" */
+  sunText: string;
+  /** 云量："2%" 或 "—" */
+  cloudText: string;
+}
+
 export interface WeatherView {
   /** 状态版本号（与 WeatherState.revision 一致） */
   revision: number;
@@ -134,6 +148,8 @@ export interface WeatherView {
   detailTemp: string;
   detailWind: string;
   detailAir: string;
+  /** 今日客观指标（湿度 / 紫外线 / 日出日落 / 云量）——只给数值与档位，不给行动建议 */
+  facts: TodayFactsView;
   // 底部信息
   sourceText: string;
   updatedText: string;
@@ -400,6 +416,48 @@ function pollutantText(value: number | null | undefined): string {
   return fmtNumber(value);
 }
 
+/** "2026-12-30T07:12" → "07:12"；解析失败返回 null */
+function hhmmOf(iso: string | null): string | null {
+  if (!iso) return null;
+  const m = /T(\d{2}:\d{2})/.exec(iso);
+  return m ? m[1] : null;
+}
+
+function emptyFacts(): TodayFactsView {
+  return { humidityText: "—", uvText: "—", uvSub: "—", sunText: "—", cloudText: "—" };
+}
+
+/** 缓存里可能是旧版快照（没有新字段）：统一把 undefined 归成 null */
+function numberOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** 今日客观指标：只拼数值、时刻与国标档位，不出现任何建议 / 结论 */
+function factsOf(snapshot: WeatherSnapshot): TodayFactsView {
+  const today = snapshot.daily.length > 0 ? snapshot.daily[0] : null;
+
+  const humidity = numberOrNull(snapshot.humidity);
+  const humidityText = humidity === null ? "—" : `${fmtNumber(humidity)}%`;
+
+  const uv = numberOrNull(snapshot.uvIndex);
+  const uvText = uv === null ? "—" : uv.toFixed(1);
+  const uvMax = today ? numberOrNull(today.uvIndexMax) : null;
+  let uvSub = "—";
+  if (uv !== null) {
+    uvSub = uvLevelOf(uv);
+    if (uvMax !== null) uvSub += ` · 今日最高 ${uvMax.toFixed(1)}（${uvLevelOf(uvMax)}）`;
+  }
+
+  const rise = today ? hhmmOf(today.sunrise ?? null) : null;
+  const set = today ? hhmmOf(today.sunset ?? null) : null;
+  const sunText = rise && set ? `${rise} / ${set}` : rise || set || "—";
+
+  const cloud = numberOrNull(snapshot.cloudCover);
+  const cloudText = cloud === null ? "—" : `${fmtNumber(cloud)}%`;
+
+  return { humidityText, uvText, uvSub, sunText, cloudText };
+}
+
 function airViewOf(air: AirQuality | null): AirView {
   if (!air) {
     return {
@@ -469,7 +527,9 @@ function summaryHtml(state: WeatherState, analysis: WeatherAnalysis | null): str
     if (state.phase === "error") return "天气数据暂不可用，<br>请稍后重试。";
     return "正在获取天气数据…";
   }
-  return `${escapeHtml(analysis.comfort)}，<br>${escapeHtml(analysis.outlook)}`;
+  const top = escapeHtml(analysis.summaryTop);
+  if (!analysis.complete) return `${top}，<br>数据不完整`;
+  return `${top}，<br>${escapeHtml(analysis.summaryBottom)}`;
 }
 
 /** 主入口：把天气状态 + 设置转成界面文本 */
@@ -510,6 +570,7 @@ export function buildWeatherView(
       detailTemp: "—",
       detailWind: "—",
       detailAir: "—",
+      facts: emptyFacts(),
       sourceText: SOURCE_TEXT,
       updatedText: "更新时间：—",
       emptyText,
@@ -547,6 +608,7 @@ export function buildWeatherView(
     detailTemp: analysis.tempRangeText,
     detailWind: analysis.windText,
     detailAir: analysis.airText,
+    facts: factsOf(snapshot),
     sourceText: SOURCE_TEXT,
     updatedText:
       `更新时间：${formatUpdatedAt(snapshot.fetchedAt, snapshot.location.timezone)}` +

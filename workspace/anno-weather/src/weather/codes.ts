@@ -81,6 +81,16 @@ export function windDirectionText(deg: number | null): string {
   return `${names[index]}风`;
 }
 
+/** 紫外线指数 → 档位（GB/T 36744-2018 五级：弱 0–2 / 中等 3–5 / 强 6–7 / 很强 8–10 / 极强 11+） */
+export function uvLevelOf(uv: number | null): string {
+  if (uv === null || !Number.isFinite(uv) || uv < 0) return "—";
+  if (uv < 3) return "弱";
+  if (uv < 6) return "中等";
+  if (uv < 8) return "强";
+  if (uv < 11) return "很强";
+  return "极强";
+}
+
 // ---------------------------------------------------------------------------
 // 空气质量（中国 AQI，HJ 633-2012）
 // ---------------------------------------------------------------------------

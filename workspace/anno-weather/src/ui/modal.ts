@@ -46,6 +46,7 @@ import {
 } from "./pages";
 import { escapeHtml, type HourView, type WeatherView } from "./view";
 import { SCENE_CSS, withCampusScene } from "./scene";
+import { FACTS_CSS, withTodayFacts } from "./facts";
 import type { WeatherSettings } from "../weather/settings";
 
 /** Modal 外壳（宿主渲染标题栏与关闭按钮）默认标题：取自负责人 HTML 的 <title> */
@@ -80,6 +81,11 @@ interface ModalRefs {
   currentSettings: WeatherSettings | null;
   /** 校园情景根节点（data-wx / data-night 切换天气与昼夜） */
   scene: AnnoElement | null;
+  factHumidity: AnnoElement | null;
+  factUv: AnnoElement | null;
+  factUvSub: AnnoElement | null;
+  factSun: AnnoElement | null;
+  factCloud: AnnoElement | null;
   heroArtUse: AnnoElement | null;
   heroTemp: AnnoElement | null;
   heroPill: AnnoElement | null;
@@ -211,7 +217,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     sessionId: string | null,
   ): Promise<ModalRefs> {
     const todaySections: AnnoElement[] = [];
-    for (const selector of [".awc-scene", ".hero", ".alert", ".hourly", ".details"]) {
+    for (const selector of [".awc-scene", ".hero", ".alert", ".hourly", ".details", ".awu-facts"]) {
       const el = await container.querySelector(selector);
       if (el) todaySections.push(el);
     }
@@ -222,6 +228,11 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       activePage: 0,
       currentSettings: null,
       scene: await container.querySelector(".awc-scene"),
+      factHumidity: await container.querySelector(".awu-fact__value--humidity"),
+      factUv: await container.querySelector(".awu-fact__value--uv"),
+      factUvSub: await container.querySelector(".awu-fact__sub--uv"),
+      factSun: await container.querySelector(".awu-fact__value--sun"),
+      factCloud: await container.querySelector(".awu-fact__value--cloud"),
       heroArtUse: await container.querySelector(".hero__art use"),
       heroTemp: await container.querySelector(".hero__temp"),
       heroPill: await container.querySelector(".hero__pill"),
@@ -357,12 +368,12 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     await container.clear();
 
     const styleEl = await container.createElement("style");
-    await styleEl.setTextContent(WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS);
+    await styleEl.setTextContent(WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS + FACTS_CSS);
     await container.appendChild(styleEl);
 
     const hostEl = await container.createElement("div");
     await hostEl.setAttribute("id", "anno-weather-ui-host");
-    await hostEl.setInnerHTML(withCampusScene(expandOwnerHtml(WEATHER_UI_HTML)) + EXTRA_SYMBOLS_SVG);
+    await hostEl.setInnerHTML(withCampusScene(withTodayFacts(expandOwnerHtml(WEATHER_UI_HTML))) + EXTRA_SYMBOLS_SVG);
     await container.appendChild(hostEl);
 
     const collected = await collectRefs(container, sessionId);
@@ -494,6 +505,13 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       await r.scene.setAttribute("data-wx", view.scene.weather);
       await r.scene.setAttribute("data-night", view.scene.night ? "1" : "0");
     }
+
+    // ---- 今日客观指标（只填数值与档位） ----
+    if (r.factHumidity) await r.factHumidity.setTextContent(view.facts.humidityText);
+    if (r.factUv) await r.factUv.setTextContent(view.facts.uvText);
+    if (r.factUvSub) await r.factUvSub.setTextContent(view.facts.uvSub);
+    if (r.factSun) await r.factSun.setTextContent(view.facts.sunText);
+    if (r.factCloud) await r.factCloud.setTextContent(view.facts.cloudText);
 
     // ---- 提醒卡 ----
     if (r.alertCount) await r.alertCount.setTextContent(view.alertCountText);

@@ -25,6 +25,7 @@ const {
   computeChinaAqi,
   aqiCategory,
   primaryPollutantOf,
+  uvLevelOf,
 } = artifactModule("weather/codes.js");
 const {
   buildForecastUrl,
@@ -363,12 +364,14 @@ function snapshotOf(payload, air = { aqi: 44, category: "优", pm25: 30.7, pm10:
 test("分析：降水提醒（小时概率 ≥ 50%）与详情文案", () => {
   const snapshot = snapshotOf(forecastPayload());
   const analysis = analyzeWeather(snapshot);
-  // 体感 10.9 < 12 → 天气偏冷
-  assert.equal(analysis.comfort, "天气偏冷");
+  // 摘要只写客观事实：降水概率 / 湿度（夹具没有 cloud_cover）
+  assert.equal(analysis.summaryTop, "降水概率最高 70%");
+  assert.equal(analysis.summaryBottom, "湿度 60%");
   assert.equal(analysis.alerts[0].kind, "rain");
-  assert.ok(analysis.alerts[0].text.includes("04:00"));
+  assert.equal(analysis.alerts[0].text, "04:00 起降水概率 55%");
   assert.equal(analysis.alertCount, 2); // 降水 + 阵风 6 级
   assert.equal(analysis.alerts[1].kind, "wind");
+  assert.equal(analysis.alerts[1].text, "阵风可达 6 级");
   assert.equal(analysis.rainText, "04:00 后有雨，预计 1.3 mm");
   assert.equal(analysis.tempRangeText, "最高 15°，最低 13°");
   assert.equal(analysis.windText, "东北风 4级，阵风 6级");
@@ -385,7 +388,7 @@ test("分析：无降水 / 无大风时给兜底提醒", () => {
   payload.current.wind_gusts_10m = 12;
   const analysis = analyzeWeather(snapshotOf(payload));
   assert.equal(analysis.alertCount, 0);
-  assert.equal(analysis.alertText, "今天暂无需特别注意的天气。");
+  assert.equal(analysis.alertText, "今天暂无天气提醒。");
   assert.equal(analysis.alertKind, "info");
   assert.equal(analysis.rainText, "今天无明显降水（0%）");
 });
@@ -417,9 +420,20 @@ test("分析：数据不完整时明确说明（不伪装完整数据）", () =>
   snapshot.missing = ["当前气温", "空气质量"];
   const analysis = analyzeWeather(snapshot);
   assert.equal(analysis.complete, false);
-  assert.equal(analysis.comfort, "气温数据暂缺");
-  assert.equal(analysis.outlook, "数据不完整，仅供参考。");
+  assert.equal(analysis.summaryTop, "降水概率最高 70%");
+  assert.equal(analysis.summaryBottom, "湿度 60%");
   assert.equal(analysis.airText, "暂无数据");
+});
+
+test("分析：文案只陈述事实，不出现任何行动建议", () => {
+  const snapshot = snapshotOf(forecastPayload());
+  const analysis = analyzeWeather(snapshot);
+  const all = [analysis.summaryTop, analysis.summaryBottom, analysis.alertText]
+    .concat(analysis.alerts.map((a) => a.text))
+    .join(" ");
+  for (const banned of ["建议", "注意", "带伞", "雨具", "防暑", "防寒", "防风", "户外", "适合", "适宜", "舒适"]) {
+    assert.ok(!all.includes(banned), `文案出现主观/建议词：${banned} → ${all}`);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1053,6 +1067,113 @@ test("情景：withCampusScene 插在 <section class=\"hero\"> 之前且不改�
   assert.ok(out.endsWith('<section class="hero"></section><div class="footer-cap"></div></main>'));
   // 找不到锚点时原样返回
   assert.equal(sceneUi.withCampusScene("<div></div>"), "<div></div>");
+});
+
+// ---------------------------------------------------------------------------
+// 第 4 轮数据扩展：云量 / 紫外线 / 日出日落
+// ---------------------------------------------------------------------------
+
+function richPayload() {
+  const payload = forecastPayload();
+  payload.current.cloud_cover = 2;
+  payload.current.uv_index = 1.2;
+  payload.daily.uv_index_max = [5.6, 6.2, 3.1];
+  payload.daily.sunrise = ["2026-12-27T07:12", "2026-12-28T07:12", "2026-12-29T07:13"];
+  payload.daily.sunset = ["2026-12-27T18:09", "2026-12-28T18:09", "2026-12-29T18:10"];
+  return payload;
+}
+
+test("请求 URL 带齐云量 / 紫外线 / 日出日落字段", () => {
+  const url = buildForecastUrl(DEFAULT_LOCATION);
+  assert.ok(url.includes("cloud_cover"));
+  assert.ok(url.includes("uv_index"));
+  assert.ok(url.includes("uv_index_max"));
+  assert.ok(url.includes("sunrise"));
+  assert.ok(url.includes("sunset"));
+});
+
+test("解析预报：云量 / 紫外线 / 每日紫外线峰值 / 日出日落", () => {
+  const snapshot = parseForecast(richPayload(), DEFAULT_LOCATION, "2026-12-27T02:35:00.000Z");
+  assert.equal(snapshot.cloudCover, 2);
+  assert.equal(snapshot.uvIndex, 1.2);
+  assert.equal(snapshot.daily[0].uvIndexMax, 5.6);
+  assert.equal(snapshot.daily[0].sunrise, "2026-12-27T07:12");
+  assert.equal(snapshot.daily[0].sunset, "2026-12-27T18:09");
+  // 字段缺失 → null（不得当 0）
+  const bare = parseForecast(forecastPayload(), DEFAULT_LOCATION, "2026-12-27T02:35:00.000Z");
+  assert.equal(bare.cloudCover, null);
+  assert.equal(bare.uvIndex, null);
+  assert.equal(bare.daily[0].uvIndexMax, null);
+  assert.equal(bare.daily[0].sunrise, null);
+  assert.equal(bare.daily[0].sunset, null);
+});
+
+test("紫外线档位（GB/T 36744-2018 五级，连续区间）", () => {
+  assert.equal(uvLevelOf(0), "弱");
+  assert.equal(uvLevelOf(2), "弱");
+  assert.equal(uvLevelOf(2.9), "弱");
+  assert.equal(uvLevelOf(3), "中等");
+  assert.equal(uvLevelOf(5), "中等");
+  assert.equal(uvLevelOf(5.6), "中等");
+  assert.equal(uvLevelOf(6), "强");
+  assert.equal(uvLevelOf(7.9), "强");
+  assert.equal(uvLevelOf(8), "很强");
+  assert.equal(uvLevelOf(10.9), "很强");
+  assert.equal(uvLevelOf(11), "极强");
+  assert.equal(uvLevelOf(null), "—");
+  assert.equal(uvLevelOf(-1), "—");
+});
+
+test("视图：今日客观指标（湿度 / 紫外线 / 日出日落 / 云量）", () => {
+  const snapshot = parseForecast(richPayload(), DEFAULT_LOCATION, "2026-12-27T02:35:00.000Z");
+  const view = buildWeatherView(readyStateOf(snapshot));
+  assert.equal(view.facts.humidityText, "60%");
+  assert.equal(view.facts.uvText, "1.2");
+  assert.equal(view.facts.uvSub, "弱 · 今日最高 5.6（中等）");
+  assert.equal(view.facts.sunText, "07:12 / 18:09");
+  assert.equal(view.facts.cloudText, "2%");
+});
+
+test("视图：缺云量/紫外线/日出日落时显示 —，旧缓存快照不抛错", () => {
+  const snapshot = parseForecast(forecastPayload(), DEFAULT_LOCATION, "2026-12-27T02:35:00.000Z");
+  const view = buildWeatherView(readyStateOf(snapshot));
+  assert.equal(view.facts.uvText, "—");
+  assert.equal(view.facts.uvSub, "—");
+  assert.equal(view.facts.sunText, "—");
+  assert.equal(view.facts.cloudText, "—");
+  assert.equal(view.facts.humidityText, "60%");
+  // 旧缓存里根本没有这些键（undefined）
+  const cached = readyStateOf(snapshot);
+  delete cached.snapshot.cloudCover;
+  delete cached.snapshot.uvIndex;
+  const cachedView = buildWeatherView(cached);
+  assert.equal(cachedView.facts.cloudText, "—");
+  assert.equal(cachedView.facts.uvText, "—");
+});
+
+test("今日指标条：插入位置、结构与「只给事实不给建议」", () => {
+  const factsUi = artifactModule("ui/facts.js");
+  const html = '<main class="weather-ui"><section class="details"></section><div class="footer-cap"></div><footer class="footer"></footer></main>';
+  const out = factsUi.withTodayFacts(html);
+  const factsAt = out.indexOf('class="awu-facts"');
+  const capAt = out.indexOf('<div class="footer-cap"');
+  assert.ok(factsAt > -1 && capAt > -1 && factsAt < capAt);
+  assert.ok(out.indexOf('<section class="details">') < factsAt);
+  // 四个指标块 + 五个动态句柄
+  for (const cls of [
+    "awu-fact__value--humidity",
+    "awu-fact__value--uv",
+    "awu-fact__sub--uv",
+    "awu-fact__value--sun",
+    "awu-fact__value--cloud",
+  ]) {
+    assert.ok(factsUi.TODAY_FACTS_MARKUP.includes(cls), `缺少句柄 ${cls}`);
+  }
+  // 客观口径：不得出现任何建议 / 结论词
+  for (const banned of ["建议", "适合", "带伞", "注意", "防晒", "户外", "适宜"]) {
+    assert.ok(!factsUi.TODAY_FACTS_MARKUP.includes(banned), `指标条出现主观词 ${banned}`);
+  }
+  assert.ok(factsUi.FACTS_CSS.includes(".anno-weather-ui .awu-facts"));
 });
 
 // ---------------------------------------------------------------------------

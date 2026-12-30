@@ -1,14 +1,12 @@
 /**
- * 天气分析（第一版）：把 WeatherSnapshot 变成界面上可用的判断与文案。
+ * 天气分析：把 WeatherSnapshot 变成界面上可用的客观事实文案。
  * ---------------------------------------------------------------------------
- * 规则都是**确定性启发式**，只依据 snapshot 里的真实数值：
- *   - 体感舒适度：按体感温度（缺失时用当前气温）分档；
- *   - 降水：看当日降水概率最大值、累计降水量、以及未来 6 小时里第一个高概率小时；
- *   - 风：按蒲福风力等级（阵风 ≥ 6 级给提醒）；
- *   - 温度：最高 ≥ 35° 或最低 ≤ 0° 给提醒；
- *   - 空气质量：AQI > 100 给提醒。
- * 文案刻意控制长度：负责人的 HTML 里这些文字是 nowrap + 固定宽度，太长会溢出。
- * 缺少数据时返回 "—" / 说明文字，绝不编造数值。
+ * 口径（用户最终口径第 3 条）：**只客观呈现事实，不代替使用者做主观判断结论**。
+ *   - 不出现「建议带伞 / 注意防风 / 建议减少户外活动 / 今天总体舒适」这类结论；
+ *   - 只写数值、时刻、等级与国标档位（如「降水概率最高 70%」「阵风可达 6 级」）。
+ *
+ * 规则都是确定性映射，只依据 snapshot 里的真实数值；缺数据时给「—」或说明文字，
+ * 绝不编造数值。文案长度受负责人 HTML 的固定宽度约束（nowrap）。
  */
 
 import { kmhToBeaufort, windDirectionText } from "./codes";
@@ -20,10 +18,10 @@ export interface WeatherAlert {
 }
 
 export interface WeatherAnalysis {
-  /** 主卡结论第一行（≤ 8 字） */
-  comfort: string;
-  /** 主卡结论第二行（≤ 12 字） */
-  outlook: string;
+  /** 主卡摘要第一行：降水概率 / 降水量（客观事实，≤ 12 字） */
+  summaryTop: string;
+  /** 主卡摘要第二行：湿度 / 云量（客观事实） */
+  summaryBottom: string;
   /** 提醒列表（可能为空） */
   alerts: WeatherAlert[];
   /** 提醒卡文案（无提醒时给兜底文案） */
@@ -82,25 +80,23 @@ function firstRainyHour(
   return null;
 }
 
-function comfortLine(snapshot: WeatherSnapshot): string {
-  const feels = snapshot.apparentTemperature ?? snapshot.temperature;
-  if (feels === null) return "气温数据暂缺";
-  if (feels < 5) return "天气寒冷";
-  if (feels < 12) return "天气偏冷";
-  if (feels < 19) return "天气凉爽";
-  if (feels < 26) return "今天总体舒适";
-  if (feels < 32) return "天气偏热";
-  return "天气炎热";
+/** 主卡摘要第一行：只写降水概率 / 降水量 */
+function summaryTopOf(snapshot: WeatherSnapshot): string {
+  const today = todayOf(snapshot);
+  const prob = today?.precipProbabilityMax ?? null;
+  const sum = today?.precipSum ?? null;
+  if (prob !== null) return `降水概率最高 ${Math.round(prob)}%`;
+  if (sum !== null) return `预计降水 ${sum.toFixed(1)} mm`;
+  return "降水概率 —";
 }
 
-function outlookLine(snapshot: WeatherSnapshot): string {
-  if (snapshot.missing.length > 0) return "数据不完整，仅供参考。";
-  const today = todayOf(snapshot);
-  const rainy = firstRainyHour(snapshot.hourly, 50);
-  if (rainy) return `${periodOf(rainy.hour)}可能有降雨。`;
-  const prob = today?.precipProbabilityMax ?? null;
-  if (prob !== null && prob >= 30) return "局部可能有零星降雨。";
-  return "降水可能性较小。";
+/** 主卡摘要第二行：只写湿度 / 云量 */
+function summaryBottomOf(snapshot: WeatherSnapshot): string {
+  const parts: string[] = [];
+  if (snapshot.humidity !== null) parts.push(`湿度 ${Math.round(snapshot.humidity)}%`);
+  if (snapshot.cloudCover !== null) parts.push(`云量 ${Math.round(snapshot.cloudCover)}%`);
+  if (parts.length === 0) return "湿度 — · 云量 —";
+  return parts.join(" · ");
 }
 
 function buildAlerts(snapshot: WeatherSnapshot): WeatherAlert[] {
@@ -116,30 +112,28 @@ function buildAlerts(snapshot: WeatherSnapshot): WeatherAlert[] {
     const hourText = rainy.hour === null ? "" : `${String(rainy.hour).padStart(2, "0")}:00 `;
     alerts.push({
       kind: "rain",
-      text:
-        `${hourText}后降水概率上升（${Math.round(rainy.precipProbability)}%），` +
-        "外出建议携带雨具。",
+      text: `${hourText}起降水概率 ${Math.round(rainy.precipProbability)}%`,
     });
   } else if ((probMax !== null && probMax >= 50) || (precipSum !== null && precipSum >= 1)) {
     const detail =
       precipSum !== null && precipSum >= 1
-        ? `预计降水约 ${precipSum.toFixed(1)} mm`
-        : `降水概率 ${Math.round(probMax ?? 0)}%`;
-    alerts.push({ kind: "rain", text: `${detail}，外出建议携带雨具。` });
+        ? `预计降水量 ${precipSum.toFixed(1)} mm`
+        : `降水概率最高 ${Math.round(probMax ?? 0)}%`;
+    alerts.push({ kind: "rain", text: detail });
   }
 
   // 2) 大风（阵风 ≥ 6 级）
   const gustLevel = kmhToBeaufort(snapshot.windGustKmh);
   if (gustLevel !== null && gustLevel >= 6) {
-    alerts.push({ kind: "wind", text: `阵风可达 ${gustLevel} 级，注意防风。` });
+    alerts.push({ kind: "wind", text: `阵风可达 ${gustLevel} 级` });
   }
 
   // 3) 极端温度
   if (today) {
     if (today.max !== null && today.max >= 35) {
-      alerts.push({ kind: "temp", text: `最高气温 ${fmtNumber(today.max)}°，注意防暑降温。` });
+      alerts.push({ kind: "temp", text: `最高气温 ${fmtNumber(today.max)}°` });
     } else if (today.min !== null && today.min <= 0) {
-      alerts.push({ kind: "temp", text: `最低气温 ${fmtNumber(today.min)}°，注意防寒保暖。` });
+      alerts.push({ kind: "temp", text: `最低气温 ${fmtNumber(today.min)}°` });
     }
   }
 
@@ -147,7 +141,7 @@ function buildAlerts(snapshot: WeatherSnapshot): WeatherAlert[] {
   if (snapshot.air && snapshot.air.aqi > 100) {
     alerts.push({
       kind: "air",
-      text: `空气质量${snapshot.air.category}（AQI ${snapshot.air.aqi}），建议减少户外活动。`,
+      text: `空气质量${snapshot.air.category}（AQI ${snapshot.air.aqi}）`,
     });
   }
 
@@ -199,10 +193,10 @@ export function analyzeWeather(snapshot: WeatherSnapshot): WeatherAnalysis {
   const primary = alerts[0];
   const complete = snapshot.missing.length === 0;
   return {
-    comfort: comfortLine(snapshot),
-    outlook: outlookLine(snapshot),
+    summaryTop: summaryTopOf(snapshot),
+    summaryBottom: summaryBottomOf(snapshot),
     alerts,
-    alertText: primary ? primary.text : "今天暂无需特别注意的天气。",
+    alertText: primary ? primary.text : "今天暂无天气提醒。",
     alertKind: primary ? primary.kind : "info",
     alertCount: alerts.length,
     rainText: rainTextOf(snapshot),

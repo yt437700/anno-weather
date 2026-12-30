@@ -89,9 +89,9 @@ export function buildForecastUrl(location: WeatherLocation): string {
   const query = [
     `latitude=${encodeURIComponent(location.latitude)}`,
     `longitude=${encodeURIComponent(location.longitude)}`,
-    "current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+    "current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,uv_index",
     "hourly=temperature_2m,weather_code,precipitation_probability,precipitation",
-    "daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max",
+    "daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,sunrise,sunset",
     `forecast_days=${FORECAST_DAYS}`,
     `timezone=${encodeURIComponent(safeTimezone(location.timezone))}`,
   ].join("&");
@@ -163,6 +163,9 @@ function parseDaily(dailyBlock: Record<string, unknown>): DailyPoint[] {
   const mins = asArray(dailyBlock.temperature_2m_min);
   const sums = asArray(dailyBlock.precipitation_sum);
   const probs = asArray(dailyBlock.precipitation_probability_max);
+  const uvMaxes = asArray(dailyBlock.uv_index_max);
+  const sunrises = asArray(dailyBlock.sunrise).map(asText);
+  const sunsets = asArray(dailyBlock.sunset).map(asText);
 
   const days: DailyPoint[] = [];
   for (let i = 0; i < Math.min(dates.length, FORECAST_DAYS); i += 1) {
@@ -176,6 +179,9 @@ function parseDaily(dailyBlock: Record<string, unknown>): DailyPoint[] {
       min: toFiniteNumber(mins[i]),
       precipSum: toFiniteNumber(sums[i]),
       precipProbabilityMax: toFiniteNumber(probs[i]),
+      sunrise: sunrises[i] ? sunrises[i] : null,
+      sunset: sunsets[i] ? sunsets[i] : null,
+      uvIndexMax: toFiniteNumber(uvMaxes[i]),
     });
   }
   return days;
@@ -220,6 +226,8 @@ export function parseForecast(
       windKmh: toFiniteNumber(current.wind_speed_10m),
       windDirectionDeg: toFiniteNumber(current.wind_direction_10m),
       windGustKmh: toFiniteNumber(current.wind_gusts_10m),
+      cloudCover: toFiniteNumber(current.cloud_cover),
+      uvIndex: toFiniteNumber(current.uv_index),
       hourly,
       daily,
       air: null,

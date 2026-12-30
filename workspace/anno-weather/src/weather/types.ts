@@ -60,12 +60,17 @@ export interface DailyPoint {
   min: number | null;
   precipSum: number | null;
   precipProbabilityMax: number | null;
+  /** 日出 / 日落（地点本地时间字符串，形如 2026-12-30T07:12）；缺失为 null */
+  sunrise: string | null;
+  sunset: string | null;
+  /** 当日紫外线指数最大值；缺失为 null */
+  uvIndexMax: number | null;
 }
 
 /**
- * 空气质量（中国 AQI，本版由 PM2.5 / PM10 计算）。
- * 其余污染物（O₃ / NO₂ / SO₂ / CO）只做展示，不参与本版 AQI 计算；
- * 字段缺失时一律为 null（界面显示「—」，不得显示为 0）。
+ * 空气质量（中国 AQI，HJ 633-2012：六项污染物 IAQI 取最大值）。
+ * PM2.5 / PM10 用 24 小时平均断点，O₃ / NO₂ / SO₂ / CO 用 1 小时平均断点；
+ * 字段缺失时一律为 null（不参与该次计算，界面显示「—」，不得显示为 0）。
  */
 export interface AirQuality {
   aqi: number;
@@ -95,6 +100,10 @@ export interface WeatherSnapshot {
   windKmh: number | null;
   windDirectionDeg: number | null;
   windGustKmh: number | null;
+  /** 云量（0–100 %）；缺失为 null */
+  cloudCover: number | null;
+  /** 当前紫外线指数（0–12+）；缺失为 null */
+  uvIndex: number | null;
   /** 未来 6 小时（第一项是当前小时） */
   hourly: HourlyPoint[];
   /** 今天起的最多 FORECAST_DAYS（7）天 */

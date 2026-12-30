@@ -633,11 +633,15 @@ const FOOTER_CAP_MARKER = '<div class="footer-cap"';
  * 不改负责人任何既有节点与样式。
  */
 export function expandOwnerHtml(ownerHtml: string): string {
-  const index = ownerHtml.indexOf(FOOTER_CAP_MARKER);
-  if (index >= 0) return ownerHtml.slice(0, index) + PAGES_MARKUP + ownerHtml.slice(index);
-  const mainEnd = ownerHtml.lastIndexOf("</main>");
-  if (mainEnd >= 0) return ownerHtml.slice(0, mainEnd) + PAGES_MARKUP + ownerHtml.slice(mainEnd);
-  return ownerHtml + PAGES_MARKUP;
+  // 提醒卡标题改成中性表述（负责人原件是「今天需要注意」；口径：只陈述事实，不下结论）
+  const neutral = ownerHtml
+    .split("今天需要注意")
+    .join("今日天气要点");
+  const index = neutral.indexOf(FOOTER_CAP_MARKER);
+  if (index >= 0) return neutral.slice(0, index) + PAGES_MARKUP + neutral.slice(index);
+  const mainEnd = neutral.lastIndexOf("</main>");
+  if (mainEnd >= 0) return neutral.slice(0, mainEnd) + PAGES_MARKUP + neutral.slice(mainEnd);
+  return neutral + PAGES_MARKUP;
 }
 
 // ---------------------------------------------------------------------------
