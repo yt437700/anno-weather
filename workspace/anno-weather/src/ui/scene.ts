@@ -17,18 +17,57 @@
 
 /** 占位校园 SVG：7 个必需图层组（campus-far / buildings / windows / ground / props / people / front） */
 export const CAMPUS_SCENE_SVG = `<svg class="awc-campus-svg" viewBox="0 0 900 1200" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+<defs>
+<linearGradient id="awc-hill-far" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#c3d8ea"/><stop offset="1" stop-color="#a9c4da"/>
+</linearGradient>
+<linearGradient id="awc-hill-near" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#b3cbe0"/><stop offset="1" stop-color="#93b0c9"/>
+</linearGradient>
+<linearGradient id="awc-wall" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#f4f8fd"/><stop offset="1" stop-color="#dce7f4"/>
+</linearGradient>
+<linearGradient id="awc-wall-shade" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#c9d9ea" stop-opacity="0"/>
+<stop offset="1" stop-color="#b6c9de" stop-opacity="0.55"/>
+</linearGradient>
+<linearGradient id="awc-tower" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#eef4fb"/><stop offset="0.62" stop-color="#d8e4f2"/><stop offset="1" stop-color="#c5d6e8"/>
+</linearGradient>
+<linearGradient id="awc-roof" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d3e2f1"/><stop offset="1" stop-color="#b6cbe0"/>
+</linearGradient>
+<linearGradient id="awc-glass" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8f1fb"/>
+</linearGradient>
+<linearGradient id="awc-track" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e09a70"/><stop offset="1" stop-color="#c87e58"/>
+</linearGradient>
+<linearGradient id="awc-grass" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#96c98a"/><stop offset="1" stop-color="#7fb26f"/>
+</linearGradient>
+<linearGradient id="awc-tree" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#79ad78"/><stop offset="1" stop-color="#55895b"/>
+</linearGradient>
+</defs>
 <g id="campus-far">
-<path d="M0 700 C120 660 210 684 300 666 C400 646 470 676 560 662 C660 646 760 678 900 650 L900 790 L0 790 Z" fill="#b6cde0"/>
-<path d="M0 726 C140 700 260 722 380 706 C520 686 640 716 780 700 C830 694 870 702 900 698 L900 790 L0 790 Z" fill="#a6c0d6"/>
+<path d="M0 700 C120 660 210 684 300 666 C400 646 470 676 560 662 C660 646 760 678 900 650 L900 790 L0 790 Z" fill="url(#awc-hill-far)"/>
+<path d="M0 726 C140 700 260 722 380 706 C520 686 640 716 780 700 C830 694 870 702 900 698 L900 790 L0 790 Z" fill="url(#awc-hill-near)"/>
 </g>
 <g id="campus-buildings">
-<rect x="168" y="520" width="566" height="250" rx="10" fill="#e7eef7"/>
-<rect x="150" y="498" width="602" height="32" rx="8" fill="#c2d5e8"/>
-<rect x="394" y="360" width="112" height="300" rx="8" fill="#dbe7f3"/>
-<path d="M394 360 L450 318 L506 360 Z" fill="#b3cae1"/>
-<rect x="386" y="352" width="128" height="16" rx="6" fill="#c2d5e8"/>
-<circle cx="450" cy="420" r="36" fill="#fdfefe" stroke="#9db7d1" stroke-width="6"/>
+<rect x="168" y="520" width="566" height="250" rx="10" fill="url(#awc-wall)"/>
+<rect x="700" y="520" width="34" height="250" rx="10" fill="url(#awc-wall-shade)"/>
+<rect x="150" y="498" width="602" height="32" rx="8" fill="url(#awc-roof)"/>
+<rect x="150" y="524" width="602" height="7" fill="#a9c0d8" opacity="0.45"/>
+<rect x="394" y="360" width="112" height="300" rx="8" fill="url(#awc-tower)"/>
+<path d="M394 360 L450 318 L506 360 Z" fill="url(#awc-roof)"/>
+<rect x="386" y="352" width="128" height="16" rx="6" fill="#b9cde1"/>
+<circle cx="450" cy="420" r="36" fill="url(#awc-glass)" stroke="#9db7d1" stroke-width="6"/>
+<circle cx="450" cy="420" r="29" fill="none" stroke="#d5e2ef" stroke-width="2"/>
 <path d="M450 420 L450 398 M450 420 L468 430" fill="none" stroke="#5d7b9c" stroke-width="5" stroke-linecap="round"/>
+<rect x="410" y="690" width="80" height="80" rx="10" fill="#cfe0f0"/>
+<rect x="420" y="700" width="60" height="70" rx="6" fill="#9fb8cf"/>
+<rect x="415" y="766" width="70" height="8" rx="4" fill="#c2d3e3"/>
 <rect x="60" y="600" width="22" height="170" rx="6" fill="#c9d6e4"/>
 <rect x="158" y="600" width="22" height="170" rx="6" fill="#c9d6e4"/>
 <rect x="52" y="586" width="136" height="20" rx="8" fill="#b9cbdd"/>
@@ -58,14 +97,15 @@ export const CAMPUS_SCENE_SVG = `<svg class="awc-campus-svg" viewBox="0 0 900 12
 <rect x="462" y="534" width="18" height="30" rx="3"/>
 </g>
 <g id="campus-ground">
-<ellipse cx="450" cy="812" rx="352" ry="66" fill="#d9926a"/>
-<ellipse cx="450" cy="812" rx="296" ry="48" fill="#8dc07f"/>
-<ellipse cx="450" cy="812" rx="232" ry="30" fill="#7fb069"/>
+<ellipse cx="450" cy="812" rx="352" ry="66" fill="url(#awc-track)"/>
+<ellipse cx="450" cy="812" rx="296" ry="48" fill="url(#awc-grass)"/>
+<ellipse cx="450" cy="812" rx="232" ry="30" fill="#7cb26e"/>
+<path d="M110 806 A340 70 0 0 1 790 806" fill="none" stroke="#f0c3a4" stroke-width="2" opacity="0.6"/>
 <rect x="150" y="744" width="602" height="10" rx="5" fill="#cfd9e3"/>
 </g>
 <g id="campus-props">
 <rect x="760" y="600" width="6" height="170" rx="3" fill="#aebdcc"/>
-<path d="M763 606 L812 620 L763 634 Z" fill="#e05252"/>
+<path d="M763 606 C782 610 796 616 812 620 L812 634 C796 630 782 624 763 620 Z" fill="#e05252"/>
 <rect x="104" y="636" width="6" height="134" rx="3" fill="#b6c4d2"/>
 <circle cx="107" cy="630" r="11" fill="#f4d47c"/>
 <rect x="834" y="636" width="6" height="134" rx="3" fill="#b6c4d2"/>
@@ -80,8 +120,10 @@ export const CAMPUS_SCENE_SVG = `<svg class="awc-campus-svg" viewBox="0 0 900 12
 <rect x="552" y="800" width="16" height="28" rx="6" fill="#4d6582"/>
 </g>
 <g id="campus-front">
-<path d="M60 1200 L60 860 C20 840 20 790 66 780 C60 740 120 730 132 770 C180 780 176 840 140 858 L140 1200 Z" fill="#5f9460"/>
-<path d="M840 1200 L840 880 C800 860 800 810 846 800 C840 760 900 750 912 790 C960 800 956 860 920 878 L920 1200 Z" fill="#5f9460"/>
+<path d="M52 1200 L52 862 C14 842 16 794 60 782 C52 742 112 730 126 768 C172 778 170 838 132 858 L132 1200 Z" fill="url(#awc-tree)"/>
+<rect x="78" y="850" width="18" height="90" rx="6" fill="#6b5b4a" opacity="0.7"/>
+<path d="M848 1200 L848 880 C808 860 810 812 854 800 C846 760 906 748 920 786 C966 796 964 856 926 876 L926 1200 Z" fill="url(#awc-tree)"/>
+<rect x="872" y="868" width="18" height="90" rx="6" fill="#6b5b4a" opacity="0.7"/>
 <rect x="0" y="1010" width="900" height="26" fill="#c7d2dd"/>
 </g>
 </svg>`;
