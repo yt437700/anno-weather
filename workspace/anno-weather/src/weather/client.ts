@@ -388,6 +388,80 @@ export const defaultHttpJson: HttpJson = (url, timeoutMs = REQUEST_TIMEOUT_MS) =
     }
   });
 
+/** 可注入的文本 GET（官方预警详情页是 HTML，不是 JSON） */
+export type HttpText = (
+  url: string,
+  timeoutMs?: number,
+) => Promise<{ ok: true; value: string } | { ok: false; reason: string }>;
+
+/** 默认实现：Node 内置 https 取文本（只用于 NMC 预警详情页） */
+export const defaultHttpText: HttpText = (url, timeoutMs = REQUEST_TIMEOUT_MS) =>
+  new Promise((resolve) => {
+    let settled = false;
+    let request: HttpsRequestLike | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = (result: { ok: true; value: string } | { ok: false; reason: string }): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      try {
+        request?.destroy?.();
+      } catch {
+        // 忽略
+      }
+      resolve(result);
+    };
+
+    try {
+      const https = require("node:https") as HttpsModuleLike;
+      timer = setTimeout(() => finish({ ok: false, reason: `请求超时（${timeoutMs}ms）` }), timeoutMs);
+      request = https.get(
+        url,
+        { headers: { accept: "text/html", "user-agent": "anno-weather/0.1" } },
+        (response) => {
+          try {
+            const status = typeof response?.statusCode === "number" ? response.statusCode : 0;
+            if (status !== 200) {
+              finish({ ok: false, reason: `HTTP ${status}` });
+              try {
+                response?.destroy?.();
+              } catch {
+                // 忽略
+              }
+              return;
+            }
+            const chunks: string[] = [];
+            let length = 0;
+            response.on("data", (chunk: { length?: number; toString?: (enc?: string) => string }) => {
+              if (settled) return;
+              length += typeof chunk?.length === "number" ? chunk.length : 0;
+              if (length > 1024 * 1024) {
+                finish({ ok: false, reason: "响应体过大" });
+                return;
+              }
+              chunks.push(String(chunk?.toString?.("utf8") ?? ""));
+            });
+            response.on("end", () => finish({ ok: true, value: chunks.join("") }));
+            response.on("error", () => finish({ ok: false, reason: "读取响应流失败" }));
+            response.on("aborted", () => finish({ ok: false, reason: "响应被中断" }));
+          } catch (error) {
+            finish({ ok: false, reason: `处理响应失败：${errorText(error)}` });
+          }
+        },
+      );
+      request.on("error", (error: unknown) => {
+        finish({ ok: false, reason: `网络错误：${errorText(error)}` });
+      });
+      request.end();
+    } catch (error) {
+      finish({ ok: false, reason: `请求发出失败：${errorText(error)}` });
+    }
+  });
+
 // ---------------------------------------------------------------------------
 // 一次完整获取
 // ---------------------------------------------------------------------------

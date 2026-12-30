@@ -193,7 +193,15 @@ async function tryMount(source: string): Promise<void> {
 }
 
 function fallbackState(): WeatherState {
-  return { phase: "initializing", snapshot: null, source: "none", error: "", stale: false, revision: 0 };
+  return {
+    phase: "initializing",
+    snapshot: null,
+    source: "none",
+    error: "",
+    stale: false,
+    alarms: { status: "idle", items: [], error: "", fetchedAt: 0 },
+    revision: 0,
+  };
 }
 
 async function openDetail(): Promise<void> {

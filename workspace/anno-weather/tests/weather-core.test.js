@@ -1177,6 +1177,168 @@ test("今日指标条：插入位置、结构与「只给事实不给建议」",
 });
 
 // ---------------------------------------------------------------------------
+// 官方气象预警（NMC，三道关）
+// ---------------------------------------------------------------------------
+
+const alarm = artifactModule("weather/alarm.js");
+
+function alarmListPayload(list) {
+  return { data: { page: { list } } };
+}
+
+const ALARM_DETAIL_HTML =
+  "<html><body><div class='alarm'>" +
+  "<p>海口市气象台2026年12月30日09时00分发布暴雨橙色预警信号：海口市美兰区东部3小时内降雨量将达50毫米以上，请注意防范。</p>" +
+  "</div></body></html>";
+
+test("预警：标题拆分与级别识别", () => {
+  assert.deepEqual(alarm.alarmSplit("海口市气象台发布暴雨橙色预警信号"), [
+    "海口市气象台",
+    "暴雨橙色预警信号",
+  ]);
+  assert.deepEqual(alarm.alarmSplit("只有一句没有发布"), ["", "只有一句没有发布"]);
+});
+
+test("预警：三道关（本地台 / 与在校学生有关 / 影响范围覆盖本校）", () => {
+  // 本地台 + 常见现象 → 留
+  assert.equal(alarm.alarmKeep("海口市气象台", "暴雨橙色预警信号", ""), true);
+  assert.equal(alarm.alarmKeep("海南省气象台", "台风橙色预警信号", ""), true);
+  // 非本地台 → 丢
+  assert.equal(alarm.alarmKeep("三亚市气象台", "暴雨橙色预警信号", ""), false);
+  assert.equal(alarm.alarmKeep("海南省气象台", "海上大风蓝色预警信号", ""), false);
+  // 正文点名海口 / 美兰 → 留；点名其他市县 → 丢
+  assert.equal(alarm.scopeOk("海口市气象台", "海口市美兰区东部将出现强降水", "暴雨橙色预警信号"), true);
+  assert.equal(alarm.scopeOk("海口市气象台", "三亚市东部将出现强降水", "暴雨橙色预警信号"), false);
+  assert.equal(alarm.scopeOk("海南省气象台", "琼州海峡海面风力增大", "大风蓝色预警信号"), false);
+});
+
+test("预警：解析列表（解除过滤 / 排序 / 结构异常抛错）", () => {
+  const list = alarm.parseAlarmList(
+    alarmListPayload([
+      { alertid: "1", title: "海口市气象台发布大雾黄色预警信号", issuetime: "2026/12/30 06:00" },
+      { alertid: "2", title: "海口市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:00" },
+      { alertid: "3", title: "海口市气象台解除暴雨橙色预警信号", issuetime: "2026/12/30 10:00" },
+      { alertid: "4", title: "三亚市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:30" },
+    ]),
+  );
+  assert.equal(list.length, 2);
+  // 级别高的排前面（橙色在黄色前）
+  assert.equal(list[0].id, "2");
+  assert.equal(list[0].level, "橙色");
+  assert.equal(list[1].level, "黄色");
+  assert.equal(list[0].body, "");
+  assert.equal(list[0].scope, "unverified");
+  // 结构异常必须抛错（不能装作「今天没预警」）
+  assert.throws(() => alarm.parseAlarmList({}));
+  assert.throws(() => alarm.parseAlarmList({ data: { page: {} } }));
+  assert.deepEqual(alarm.parseAlarmList(alarmListPayload([])), []);
+});
+
+test("预警：fetchAlarms 成功（列表 + 正文）与失败不冒充空", async () => {
+  const ok = await alarm.fetchAlarms({
+    httpJson: async () => ({
+      ok: true,
+      value: alarmListPayload([
+        { alertid: "9", title: "海口市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:00" },
+      ]),
+    }),
+    httpText: async () => ({ ok: true, value: ALARM_DETAIL_HTML }),
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.items.length, 1);
+  assert.equal(ok.items[0].title, "海口市气象台发布暴雨橙色预警信号");
+  assert.equal(ok.items[0].scope, "verified");
+  assert.ok(ok.items[0].body.includes("降雨量将达50毫米以上"));
+
+  // 列表接口失败 → ok:false（调用方保留上次结果，不能当成空数组）
+  const down = await alarm.fetchAlarms({
+    httpJson: async () => ({ ok: false, reason: "HTTP 500" }),
+  });
+  assert.equal(down.ok, false);
+  assert.ok(down.reason.includes("HTTP 500"));
+
+  // 拿不到正文 → 保留预警，但范围标未核实
+  const noBody = await alarm.fetchAlarms({
+    httpJson: async () => ({
+      ok: true,
+      value: alarmListPayload([
+        { alertid: "9", title: "海口市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:00" },
+      ]),
+    }),
+    httpText: async () => ({ ok: false, reason: "timeout" }),
+  });
+  assert.equal(noBody.ok, true);
+  assert.equal(noBody.items.length, 1);
+  assert.equal(noBody.items[0].scope, "unverified");
+  assert.equal(noBody.items[0].body, "");
+
+  // 空列表（结构正确）才是真正的「没有预警」
+  const empty = await alarm.fetchAlarms({
+    httpJson: async () => ({ ok: true, value: alarmListPayload([]) }),
+  });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.items.length, 0);
+});
+
+test("预警：正文提取与时间显示", () => {
+  const body = alarm.alarmBodyFromHtml(ALARM_DETAIL_HTML);
+  assert.ok(body.startsWith("海口市美兰区东部"));
+  assert.equal(alarm.alarmBodyFromHtml("<div>无内容</div>"), "");
+  const now = new Date(2026, 11, 30, 12, 0, 0);
+  assert.equal(alarm.alarmTimeText("2026/12/30 09:00", now), "09:00");
+  assert.equal(alarm.alarmTimeText("2026/12/29 23:10", now), "12/29 23:10");
+  assert.equal(alarm.alarmTimeText("", now), "");
+});
+
+test("视图：提醒卡优先原样转述官方预警，并区分「无预警」与「未获取」", () => {
+  const snapshot = snapshotOf(forecastPayload());
+
+  const withAlarm = buildWeatherView(
+    readyStateOf(snapshot, {
+      alarms: {
+        status: "ok",
+        fetchedAt: 1,
+        error: "",
+        items: [
+          {
+            id: "9",
+            title: "海口市气象台发布暴雨橙色预警信号",
+            issuer: "海口市气象台",
+            signal: "暴雨橙色预警信号",
+            level: "橙色",
+            time: "2026/12/30 09:00",
+            body: "海口市美兰区东部将出现强降水",
+            scope: "verified",
+          },
+        ],
+      },
+    }),
+  );
+  assert.equal(withAlarm.alertText, "海口市气象台发布暴雨橙色预警信号");
+  assert.equal(withAlarm.alertCountText, "1 条预警");
+  assert.equal(withAlarm.alertKind, "rain");
+
+  const noAlarm = buildWeatherView(
+    readyStateOf(snapshot, {
+      alarms: { status: "ok", items: [], error: "", fetchedAt: 1 },
+    }),
+  );
+  assert.equal(noAlarm.alertCountText, "无官方预警");
+  assert.equal(noAlarm.alertText, "04:00 起降水概率 55%");
+
+  const failed = buildWeatherView(
+    readyStateOf(snapshot, {
+      alarms: { status: "error", items: [], error: "HTTP 500", fetchedAt: 0 },
+    }),
+  );
+  assert.equal(failed.alertCountText, "官方预警未获取");
+
+  // 老状态（没有 alarms 字段）沿用本地要点计数
+  const legacy = buildWeatherView(readyStateOf(snapshot));
+  assert.equal(legacy.alertCountText, "2 项");
+});
+
+// ---------------------------------------------------------------------------
 // 执行
 // ---------------------------------------------------------------------------
 

@@ -12,6 +12,8 @@
  *   这与宿主既有的内置天气插件/class-rain 保持一致，不触碰宿主权限边界。
  */
 
+import type { AlarmItem } from "./alarm";
+
 /** 天气图形类别（UI 据此在负责人的 SVG 符号表里选图） */
 export type WeatherIconKind =
   | "clear"
@@ -136,6 +138,22 @@ export interface WeatherState {
   error: string;
   /** 当前 snapshot 是否已超过新鲜期（仅 source=cache 时可能为 true） */
   stale: boolean;
+  /** 官方气象预警（NMC）；与天气快照分开，不进缓存 */
+  alarms?: AlarmState;
   /** 每次状态变化 +1，UI 可据此跳过重复渲染 */
   revision: number;
+}
+
+/**
+ * 官方气象预警状态。
+ *   - `status === "ok"`：最近一次成功拿到列表（`items: []` 才是「当前没有预警」）；
+ *   - `status === "error"`：最近一次取数失败；`items` 仍是上一次成功的结果（可能为空）。
+ *   - `status === "idle"`：还没取过。
+ */
+export interface AlarmState {
+  status: "idle" | "ok" | "error";
+  items: AlarmItem[];
+  error: string;
+  /** 最近一次成功获取的时刻（ms）；0 = 从未成功 */
+  fetchedAt: number;
 }

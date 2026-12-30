@@ -13,8 +13,16 @@
  */
 
 import type { AnnoLogger, AnnoStorageAPI } from "@anno/plugin-sdk";
-import { DEFAULT_LOCATION, fetchWeather, type HttpJson } from "./client";
-import type { WeatherLocation, WeatherSnapshot, WeatherState } from "./types";
+import {
+  DEFAULT_LOCATION,
+  defaultHttpJson,
+  defaultHttpText,
+  fetchWeather,
+  type HttpJson,
+  type HttpText,
+} from "./client";
+import { fetchAlarms } from "./alarm";
+import type { AlarmState, WeatherLocation, WeatherSnapshot, WeatherState } from "./types";
 
 /** 缓存存储键（按插件 ID 隔离由 anno.storage 保证） */
 export const STORAGE_KEY_SNAPSHOT = "weather.snapshot.v1";
@@ -31,6 +39,10 @@ export interface WeatherServiceDeps {
   logger: AnnoLogger;
   location?: WeatherLocation;
   http?: HttpJson;
+  /** 官方预警详情页（HTML）取数；未注入时用 node:https */
+  httpText?: HttpText;
+  /** 官方预警详情页总等待上限（ms） */
+  alarmBodyGateMs?: number;
   now?: () => number;
   autoRefreshMs?: number;
   staleMs?: number;
@@ -83,12 +95,14 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   const staleMs = deps.staleMs ?? DEFAULT_STALE_MS;
   const retryDelays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
 
+  let alarmState: AlarmState = { status: "idle", items: [], error: "", fetchedAt: 0 };
   let state: WeatherState = {
     phase: "initializing",
     snapshot: null,
     source: "none",
     error: "",
     stale: false,
+    alarms: alarmState,
     revision: 0,
   };
   const listeners: Array<(state: WeatherState) => void> = [];
@@ -99,8 +113,8 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
 
-  function emit(next: Omit<WeatherState, "revision">): void {
-    state = { ...next, revision: state.revision + 1 };
+  function emit(next: Omit<WeatherState, "revision" | "alarms">): void {
+    state = { ...next, alarms: alarmState, revision: state.revision + 1 };
     for (const listener of listeners.slice()) {
       try {
         listener(state);
@@ -180,6 +194,16 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
       });
 
       logger.info(`weather 开始获取天气数据（reason=${reason}）`);
+      // 官方预警与天气并发抓取；预警失败绝不影响天气主流程
+      const alarmTask = fetchAlarms({
+        httpJson: deps.http ?? defaultHttpJson,
+        httpText: deps.httpText ?? defaultHttpText,
+        bodyGateMs: deps.alarmBodyGateMs,
+      }).catch((error: unknown) => ({
+        ok: false as const,
+        reason: `预警流程异常：${errorText(error)}`,
+      }));
+
       let result: Awaited<ReturnType<typeof fetchWeather>>;
       try {
         result = await fetchWeather(location, { http: deps.http, now });
@@ -205,25 +229,56 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
             ` 位置=${snapshot.location.city}` +
             (snapshot.missing.length > 0 ? ` 缺失=${snapshot.missing.join("/")}` : ""),
         );
-        return;
+      } else {
+        // 失败：有旧快照就降级展示（明确标成 cache），没有就进入「数据暂不可用」。
+        const nowMs = now();
+        const fallback = state.snapshot;
+        emit({
+          phase: "error",
+          snapshot: fallback,
+          source: fallback ? "cache" : "none",
+          error: result.reason,
+          stale: fallback ? ageMs(fallback, nowMs) > staleMs : false,
+        });
+        if (fallback) {
+          logger.warn(`weather ${result.reason}，降级展示缓存数据`);
+        } else {
+          logger.warn(`weather ${result.reason}，当前无可用数据`);
+        }
+        scheduleRetry();
       }
 
-      // 失败：有旧快照就降级展示（明确标成 cache），没有就进入「数据暂不可用」。
-      const nowMs = now();
-      const fallback = state.snapshot;
-      emit({
-        phase: "error",
-        snapshot: fallback,
-        source: fallback ? "cache" : "none",
-        error: result.reason,
-        stale: fallback ? ageMs(fallback, nowMs) > staleMs : false,
-      });
-      if (fallback) {
-        logger.warn(`weather ${result.reason}，降级展示缓存数据`);
+      // ---- 官方预警：独立成败；失败保留上一次结果，并标 status=error（区别于「无预警」）----
+      const alarmResult = await alarmTask;
+      if (stopped) return;
+      if (alarmResult.ok) {
+        alarmState = {
+          status: "ok",
+          items: alarmResult.items,
+          error: "",
+          fetchedAt: now(),
+        };
+        logger.info(
+          alarmResult.items.length > 0
+            ? `官方预警 ${alarmResult.items.length} 条：${alarmResult.items[0].title}`
+            : "官方预警：当前无生效预警",
+        );
       } else {
-        logger.warn(`weather ${result.reason}，当前无可用数据`);
+        alarmState = {
+          status: "error",
+          items: alarmState.items,
+          error: alarmResult.reason,
+          fetchedAt: alarmState.fetchedAt,
+        };
+        logger.warn(`官方预警获取失败（保留上次结果）：${alarmResult.reason}`);
       }
-      scheduleRetry();
+      emit({
+        phase: state.phase,
+        snapshot: state.snapshot,
+        source: state.source,
+        error: state.error,
+        stale: state.stale,
+      });
     })();
 
     inFlight = run;

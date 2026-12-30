@@ -516,6 +516,48 @@ function settingsViewOf(
   };
 }
 
+/** 预警名称 → 提醒卡图标类别（只决定图标，不改文案） */
+function alertKindOfSignal(signal: string): AlertIconKind {
+  if (/暴雨|雷|阵雨|雨|冰雹/.test(signal)) return "rain";
+  if (/台风|大风|风/.test(signal)) return "wind";
+  if (/高温|低温|寒潮|霜冻|寒冷|热/.test(signal)) return "temp";
+  if (/空气|霾|沙尘|臭氧|污染/.test(signal)) return "air";
+  return "info";
+}
+
+/**
+ * 提醒卡内容：官方预警优先（原样转述标题），没有官方预警时退回本地客观要点。
+ *   - 有官方预警：`countText = "N 条预警"`，`text` = 官方标题原文（不改写、不追加建议）；
+ *   - 取数失败且无历史结果：`countText = "官方预警未获取"`（≠「无预警」）；
+ *   - 成功且为空：`countText = "无官方预警"`；
+ *   - 还没取过：沿用本地要点计数。
+ */
+function alertCardOf(
+  state: WeatherState,
+  analysis: WeatherAnalysis,
+): { countText: string; text: string; kind: AlertIconKind } {
+  const alarms = state.alarms;
+  const items = alarms?.items ?? [];
+  if (items.length > 0) {
+    return {
+      countText: `${items.length} 条预警`,
+      text: items[0].title,
+      kind: alertKindOfSignal(items[0].signal),
+    };
+  }
+  if (alarms && alarms.status === "error") {
+    return { countText: "官方预警未获取", text: analysis.alertText, kind: analysis.alertKind };
+  }
+  if (alarms && alarms.status === "ok") {
+    return { countText: "无官方预警", text: analysis.alertText, kind: analysis.alertKind };
+  }
+  return {
+    countText: `${analysis.alertCount} 项`,
+    text: analysis.alertText,
+    kind: analysis.alertKind,
+  };
+}
+
 function summaryHtml(state: WeatherState, analysis: WeatherAnalysis | null): string {
   if (state.snapshot && state.phase === "error") {
     return "显示缓存数据，<br>可能不是最新天气。";
@@ -582,6 +624,7 @@ export function buildWeatherView(
 
   const today = snapshot.daily.length > 0 ? snapshot.daily[0] : null;
   const fromCache = state.source === "cache";
+  const alertCard = alertCardOf(state, analysis);
 
   return {
     revision: state.revision,
@@ -600,9 +643,9 @@ export function buildWeatherView(
       `最高 ${fmtTemp(today ? today.max : null)} · 最低 ${fmtTemp(today ? today.min : null)}`,
     heroSummaryHtml: summaryHtml(state, analysis),
     scene: resolveSceneState(snapshot),
-    alertCountText: `${analysis.alertCount} 项`,
-    alertText: analysis.alertText,
-    alertKind: analysis.alertKind,
+    alertCountText: alertCard.countText,
+    alertText: alertCard.text,
+    alertKind: alertCard.kind,
     hours: hoursFromSnapshot(state),
     detailRain: analysis.rainText,
     detailTemp: analysis.tempRangeText,
