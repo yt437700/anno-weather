@@ -75,7 +75,7 @@ export interface AirView {
   aqiText: string;
   category: string;
   level: AqiLevel;
-  /** 首要污染物：PM2.5 / PM10 / 无 / — */
+  /** 首要污染物：PM2.5 / PM10 / O₃ / NO₂ / SO₂ / CO / 无 / — */
   primaryText: string;
   pollutants: PollutantView[];
 }
@@ -412,7 +412,7 @@ function airViewOf(air: AirQuality | null): AirView {
       pollutants: POLLUTANT_DEFS.map((def) => ({ key: def.key, name: def.name, valueText: "—" })),
     };
   }
-  const primary = primaryPollutantOf(air.pm25, air.pm10);
+  const primary = primaryPollutantOf(air);
   return {
     available: true,
     aqi: air.aqi,

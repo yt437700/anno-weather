@@ -41,7 +41,7 @@ src/
 ├── weather/             天气业务（不碰 DOM / UI）
 │   ├── types.ts         公共数据契约：WeatherLocation / HourlyPoint / DailyPoint / AirQuality /
 │   │                    WeatherSnapshot / WeatherState
-│   ├── codes.ts         WMO 天气码→中文/图形、蒲福风力、风向、中国 AQI（PM2.5/PM10）纯算法
+│   ├── codes.ts         WMO 天气码→中文/图形、蒲福风力、风向、中国 AQI（HJ 633-2012 六项污染物）纯算法
 │   ├── client.ts        Open-Meteo 请求（URL 组装 + node:https + 响应解析 + 缺失项登记）
 │   ├── analysis.ts      分析（体感分档、降水判断、提醒生成、详情文案）与格式化
 │   ├── settings.ts      设置（weather.settings.v1）：刷新间隔 / 浮窗提醒开关的规范化与读写

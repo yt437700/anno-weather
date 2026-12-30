@@ -96,7 +96,7 @@ export function aqiCategory(aqi: number): string {
   return "严重污染";
 }
 
-/** 污染物浓度分段（浓度上界 → 对应 IAQI 上界，HJ 633-2012 24h 均值） */
+/** 污染物浓度分段（浓度上界 → 对应 IAQI 上界） */
 interface Breakpoint {
   lo: number;
   hi: number;
@@ -104,6 +104,7 @@ interface Breakpoint {
   iaqiHi: number;
 }
 
+/** PM2.5 24 小时平均 */
 const PM25_BREAKPOINTS: readonly Breakpoint[] = [
   { lo: 0, hi: 35, iaqiLo: 0, iaqiHi: 50 },
   { lo: 35, hi: 75, iaqiLo: 50, iaqiHi: 100 },
@@ -114,6 +115,7 @@ const PM25_BREAKPOINTS: readonly Breakpoint[] = [
   { lo: 350, hi: 500, iaqiLo: 400, iaqiHi: 500 },
 ];
 
+/** PM10 24 小时平均 */
 const PM10_BREAKPOINTS: readonly Breakpoint[] = [
   { lo: 0, hi: 50, iaqiLo: 0, iaqiHi: 50 },
   { lo: 50, hi: 150, iaqiLo: 50, iaqiHi: 100 },
@@ -122,6 +124,57 @@ const PM10_BREAKPOINTS: readonly Breakpoint[] = [
   { lo: 350, hi: 420, iaqiLo: 200, iaqiHi: 300 },
   { lo: 420, hi: 500, iaqiLo: 300, iaqiHi: 400 },
   { lo: 500, hi: 600, iaqiLo: 400, iaqiHi: 500 },
+];
+
+/** O3 1 小时平均（实时报口径；海口首要污染物多为 O3，必须参与 AQI） */
+const O3_1H_BREAKPOINTS: readonly Breakpoint[] = [
+  { lo: 0, hi: 160, iaqiLo: 0, iaqiHi: 50 },
+  { lo: 160, hi: 200, iaqiLo: 50, iaqiHi: 100 },
+  { lo: 200, hi: 300, iaqiLo: 100, iaqiHi: 150 },
+  { lo: 300, hi: 400, iaqiLo: 150, iaqiHi: 200 },
+  { lo: 400, hi: 800, iaqiLo: 200, iaqiHi: 300 },
+  { lo: 800, hi: 1200, iaqiLo: 300, iaqiHi: 400 },
+];
+
+/** NO2 1 小时平均 */
+const NO2_1H_BREAKPOINTS: readonly Breakpoint[] = [
+  { lo: 0, hi: 100, iaqiLo: 0, iaqiHi: 50 },
+  { lo: 100, hi: 200, iaqiLo: 50, iaqiHi: 100 },
+  { lo: 200, hi: 700, iaqiLo: 100, iaqiHi: 150 },
+  { lo: 700, hi: 1200, iaqiLo: 150, iaqiHi: 200 },
+  { lo: 1200, hi: 2340, iaqiLo: 200, iaqiHi: 300 },
+  { lo: 2340, hi: 3090, iaqiLo: 300, iaqiHi: 400 },
+  { lo: 3090, hi: 3840, iaqiLo: 400, iaqiHi: 500 },
+];
+
+/** SO2 1 小时平均（HJ 633：1h 高于 800 时改用 24h 分指数） */
+const SO2_1H_BREAKPOINTS: readonly Breakpoint[] = [
+  { lo: 0, hi: 150, iaqiLo: 0, iaqiHi: 50 },
+  { lo: 150, hi: 500, iaqiLo: 50, iaqiHi: 100 },
+  { lo: 500, hi: 650, iaqiLo: 100, iaqiHi: 150 },
+  { lo: 650, hi: 800, iaqiLo: 150, iaqiHi: 200 },
+];
+
+/** SO2 24 小时平均 */
+const SO2_24H_BREAKPOINTS: readonly Breakpoint[] = [
+  { lo: 0, hi: 50, iaqiLo: 0, iaqiHi: 50 },
+  { lo: 50, hi: 150, iaqiLo: 50, iaqiHi: 100 },
+  { lo: 150, hi: 475, iaqiLo: 100, iaqiHi: 150 },
+  { lo: 475, hi: 800, iaqiLo: 150, iaqiHi: 200 },
+  { lo: 800, hi: 1600, iaqiLo: 200, iaqiHi: 300 },
+  { lo: 1600, hi: 2100, iaqiLo: 300, iaqiHi: 400 },
+  { lo: 2100, hi: 2620, iaqiLo: 400, iaqiHi: 500 },
+];
+
+/** CO 1 小时平均（单位 mg/m³，上游给的 μg/m³ 需 /1000） */
+const CO_1H_BREAKPOINTS: readonly Breakpoint[] = [
+  { lo: 0, hi: 5, iaqiLo: 0, iaqiHi: 50 },
+  { lo: 5, hi: 10, iaqiLo: 50, iaqiHi: 100 },
+  { lo: 10, hi: 35, iaqiLo: 100, iaqiHi: 150 },
+  { lo: 35, hi: 60, iaqiLo: 150, iaqiHi: 200 },
+  { lo: 60, hi: 90, iaqiLo: 200, iaqiHi: 300 },
+  { lo: 90, hi: 120, iaqiLo: 300, iaqiHi: 400 },
+  { lo: 120, hi: 150, iaqiLo: 400, iaqiHi: 500 },
 ];
 
 function iaqiOf(value: number, table: readonly Breakpoint[]): number {
@@ -133,43 +186,63 @@ function iaqiOf(value: number, table: readonly Breakpoint[]): number {
       return bp.iaqiLo + ratio * (bp.iaqiHi - bp.iaqiLo);
     }
   }
-  // 超过最高分段：按最高分段的斜率外推（与官方表对 >500 的处理一致：不再增加等级）
+  // 超过最高分段：取表顶（HJ 633 对超限值不再升级别）
   const last = table[table.length - 1];
   return last.iaqiHi;
 }
 
-/**
- * 由 PM2.5 / PM10 计算中国 AQI（取两项 IAQI 的最大值并四舍五入）。
- * 第一版只纳入这两种颗粒物；O3/NO2/SO2/CO 未接入时以现有两项为准。
- */
-export function computeChinaAqi(
-  pm25: number | null,
-  pm10: number | null,
-): number | null {
-  const values: number[] = [];
-  if (pm25 !== null && Number.isFinite(pm25)) values.push(iaqiOf(pm25, PM25_BREAKPOINTS));
-  if (pm10 !== null && Number.isFinite(pm10)) values.push(iaqiOf(pm10, PM10_BREAKPOINTS));
-  if (values.length === 0) return null;
-  return Math.round(Math.max(...values));
+/** 六项污染物浓度（单位与 Open-Meteo 上游一致：CO 为 μg/m³，其余 μg/m³） */
+export interface AirConcentrations {
+  pm25: number | null;
+  pm10: number | null;
+  o3: number | null;
+  no2: number | null;
+  so2: number | null;
+  co: number | null;
+}
+
+function usable(value: number | null | undefined): value is number {
+  return value !== null && value !== undefined && Number.isFinite(value);
+}
+
+/** 各污染物的 IAQI（缺失的项不进列表）；供 AQI 与首要污染物共用同一口径 */
+function pollutantIaqis(air: Partial<AirConcentrations>): Array<{ name: string; iaqi: number }> {
+  const items: Array<{ name: string; iaqi: number }> = [];
+  if (usable(air.pm25)) items.push({ name: "PM2.5", iaqi: iaqiOf(air.pm25, PM25_BREAKPOINTS) });
+  if (usable(air.pm10)) items.push({ name: "PM10", iaqi: iaqiOf(air.pm10, PM10_BREAKPOINTS) });
+  if (usable(air.o3)) items.push({ name: "O₃", iaqi: iaqiOf(air.o3, O3_1H_BREAKPOINTS) });
+  if (usable(air.no2)) items.push({ name: "NO₂", iaqi: iaqiOf(air.no2, NO2_1H_BREAKPOINTS) });
+  if (usable(air.so2)) {
+    // HJ 633：SO2 1h 高于 800 μg/m³ 时，改用 24h 分指数表
+    const table = air.so2 > 800 ? SO2_24H_BREAKPOINTS : SO2_1H_BREAKPOINTS;
+    items.push({ name: "SO₂", iaqi: iaqiOf(air.so2, table) });
+  }
+  if (usable(air.co)) {
+    // 上游 CO 是 μg/m³，国标 CO 断点是 mg/m³
+    items.push({ name: "CO", iaqi: iaqiOf(air.co / 1000, CO_1H_BREAKPOINTS) });
+  }
+  return items;
 }
 
 /**
- * 首要污染物（与 computeChinaAqi 同一口径：只看 PM2.5 / PM10 的分指数）。
- *   - 无任何数据 → null（界面显示「—」）；
- *   - AQI ≤ 50（分指数最大值 ≤ 50）→ "无"（按 HJ 633-2012，空气质量为优时不设首要污染物）；
- *   - 否则取分指数较大者（并列按 PM2.5）。
+ * 中国 AQI（HJ 633-2012）：六项污染物 IAQI 取最大值并四舍五入。
+ * 断点口径：PM2.5 / PM10 用 24 小时平均表；O₃ / NO₂ / SO₂ / CO 用 1 小时平均表（实时报）。
+ * 缺项的污染物不参与计算；全部缺项返回 null（界面显示暂无数据）。
  */
-export function primaryPollutantOf(
-  pm25: number | null,
-  pm10: number | null,
-): string | null {
-  const items: Array<{ name: string; iaqi: number }> = [];
-  if (pm25 !== null && Number.isFinite(pm25)) {
-    items.push({ name: "PM2.5", iaqi: iaqiOf(pm25, PM25_BREAKPOINTS) });
-  }
-  if (pm10 !== null && Number.isFinite(pm10)) {
-    items.push({ name: "PM10", iaqi: iaqiOf(pm10, PM10_BREAKPOINTS) });
-  }
+export function computeChinaAqi(air: Partial<AirConcentrations>): number | null {
+  const items = pollutantIaqis(air);
+  if (items.length === 0) return null;
+  return Math.round(Math.max(...items.map((item) => item.iaqi)));
+}
+
+/**
+ * 首要污染物（与 computeChinaAqi 同一口径）。
+ *   - 无任何数据 → null（界面显示「—」）；
+ *   - AQI ≤ 50（分指数最大值 ≤ 50）→ "无"（HJ 633：空气质量为优时不设首要污染物）；
+ *   - 否则取分指数最大者（并列时按 pollutantIaqis 的先后顺序）。
+ */
+export function primaryPollutantOf(air: Partial<AirConcentrations>): string | null {
+  const items = pollutantIaqis(air);
   if (items.length === 0) return null;
   const top = items.reduce((best, item) => (item.iaqi > best.iaqi ? item : best));
   return Math.round(top.iaqi) <= 50 ? "无" : top.name;

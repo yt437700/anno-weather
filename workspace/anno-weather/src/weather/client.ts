@@ -248,18 +248,14 @@ export function parseAirQuality(payload: unknown): AirQuality | null {
     const current = asRecord(root.current);
     const pm25 = toFiniteNumber(current.pm2_5);
     const pm10 = toFiniteNumber(current.pm10);
-    const aqi = computeChinaAqi(pm25, pm10);
+    const o3 = toFiniteNumber(current.ozone);
+    const no2 = toFiniteNumber(current.nitrogen_dioxide);
+    const so2 = toFiniteNumber(current.sulphur_dioxide);
+    const co = toFiniteNumber(current.carbon_monoxide);
+    // 六项污染物一起算国标 AQI（O3 必须参与：海口首要污染物多为 O3）
+    const aqi = computeChinaAqi({ pm25, pm10, o3, no2, so2, co });
     if (aqi === null) return null;
-    return {
-      aqi,
-      category: aqiCategory(aqi),
-      pm25,
-      pm10,
-      o3: toFiniteNumber(current.ozone),
-      no2: toFiniteNumber(current.nitrogen_dioxide),
-      so2: toFiniteNumber(current.sulphur_dioxide),
-      co: toFiniteNumber(current.carbon_monoxide),
-    };
+    return { aqi, category: aqiCategory(aqi), pm25, pm10, o3, no2, so2, co };
   } catch {
     return null;
   }

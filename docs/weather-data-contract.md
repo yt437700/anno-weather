@@ -25,8 +25,10 @@
 
 **空气质量请求参数**：
 `current=pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide`；
-`timezone=<location.timezone>`。前两项（PM2.5 / PM10）用于计算本版中国 AQI，
-其余四项只做浓度展示（缺失为 `null`，界面显示「—」）。
+`timezone=<location.timezone>`。**六项全部参与中国 AQI**（HJ 633-2012）：
+PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小时平均断点表
+（CO 上游单位 μg/m³，断点表单位 mg/m³，计算时 /1000）。
+任何一项缺失为 `null`，不参与该次计算、界面显示「—」。
 
 ## 2. `WeatherSnapshot`（规范化后的原始数据）
 
@@ -44,7 +46,7 @@
 | `windKmh` / `windDirectionDeg` / `windGustKmh` | `number \| null` | 风速 km/h / 风向角度 / 阵风 km/h |
 | `hourly` | `HourlyPoint[]` | **未来 6 小时（含当前小时）**：`{ time, hour, temperature, code, icon, precipProbability, precipMm }` |
 | `daily` | `DailyPoint[]` | 今天起最多 7 天（`FORECAST_DAYS`）：`{ date, code, icon, max, min, precipSum, precipProbabilityMax }` |
-| `air` | `AirQuality \| null` | `{ aqi, category, pm25, pm10, o3, no2, so2, co }`（AQI 为中国标准，本版由 PM2.5/PM10 计算；其余四项仅展示，缺失 `null`） |
+| `air` | `AirQuality \| null` | `{ aqi, category, pm25, pm10, o3, no2, so2, co }`（AQI 为中国标准 HJ 633-2012：六项 IAQI 取最大；缺项 `null` 不参与计算） |
 | `missing` | `string[]` | 缺失/不可用的数据项中文名（如 `当前气温`、`空气质量`）；非空 = 数据不完整 |
 
 `WeatherIconKind`：`clear | partly | cloudy | overcast | fog | rain | heavy-rain | snow | thunder | unknown`。
@@ -91,7 +93,7 @@
 | 字段 | 含义 |
 |---|---|
 | `days: DayView[]` | 未来每日：`dateText`（12月28日）/ `tagText`（今天/明天/周X）/ `isToday` / `icon` / `text` / `min/max`（数值与 `minText/maxText`）/ `precipProbability` / `precipText`（`降水 70%` 或 `—`）；缺失为 `null` + `—` |
-| `air: AirView` | `available` / `aqi` / `aqiText` / `category`（无数据 `暂无数据`）/ `level`（great/good/light/medium/heavy/severe/unknown）/ `primaryText`（PM2.5 / PM10 / 无 / —）/ `pollutants[6]`（PM2.5、PM10、O₃、NO₂、SO₂、CO；缺失 `—`） |
+| `air: AirView` | `available` / `aqi` / `aqiText` / `category`（无数据 `暂无数据`）/ `level`（great/good/light/medium/heavy/severe/unknown）/ `primaryText`（PM2.5 / PM10 / O₃ / NO₂ / SO₂ / CO / 无 / —）/ `pollutants[6]`（PM2.5、PM10、O₃、NO₂、SO₂、CO；缺失 `—`） |
 | `settings: SettingsView` | `refreshMinutes` / `refreshOptions[]`（10/30/60 分钟 + `selected`）/ `widgetReminders` / `locationText` / `sourceText` / `updatedText` / `dataStateText`（实时数据 / 缓存数据 / 加载中 / 暂不可用） |
 | `settingsKey: string` | 设置版本（`"<分钟>|<0/1>"`）；设置变化不进 `WeatherState.revision`，UI 用这个键判断是否需要刷新设置页控件 |
 | `emptyText: string` | 无数据分页的占位说明（`正在获取天气数据…` / `天气数据暂不可用，请稍后重试。`） |

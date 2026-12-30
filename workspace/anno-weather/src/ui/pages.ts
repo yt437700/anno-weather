@@ -1131,7 +1131,7 @@ export function renderAirPage(view: WeatherView): string {
     "</div>" +
     `<div class="awu-air__grid">${tiles}</div>` +
     "</div>" +
-    '<p class="awu-air__note">AQI 按中国标准（HJ 633-2012）由 PM2.5、PM10 计算；其余污染物展示实测浓度，缺失时显示「—」。</p>' +
+    '<p class="awu-air__note">AQI 按中国标准（HJ 633-2012）由六项污染物分指数取最大值：PM2.5 / PM10 用 24 小时平均表，O₃ / NO₂ / SO₂ / CO 用 1 小时平均表；污染物缺失时显示「—」。</p>' +
     "</div>"
   );
 }

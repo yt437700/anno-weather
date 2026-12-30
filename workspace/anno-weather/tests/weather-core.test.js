@@ -133,15 +133,40 @@ test("风向角度 → 中文方位", () => {
   assert.equal(windDirectionText(null), "风向未知");
 });
 
-test("中国 AQI：PM2.5/PM10 分指数取最大 + 分级", () => {
-  assert.equal(computeChinaAqi(30.7, 34.6), 44); // 30.7/35*50 ≈ 43.9
+const NO_POLLUTION = { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null };
+
+test("中国 AQI：六项污染物 IAQI 取最大 + 分级", () => {
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, pm25: 30.7, pm10: 34.6 }), 44); // 30.7/35*50 ≈ 43.9
   assert.equal(aqiCategory(44), "优");
   assert.equal(aqiCategory(50), "优");
   assert.equal(aqiCategory(51), "良");
   assert.equal(aqiCategory(101), "轻度污染");
   assert.equal(aqiCategory(301), "严重污染");
-  assert.equal(computeChinaAqi(null, null), null);
-  assert.equal(computeChinaAqi(75, null), 100);
+  assert.equal(computeChinaAqi(NO_POLLUTION), null);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, pm25: 75 }), 100);
+});
+
+test("中国 AQI：O₃ 参与计算（海口首要污染物多为 O₃，缺它会误报优）", () => {
+  // PM 都优良，只有 O₃ 高 → AQI 必须被 O₃ 拉起来
+  const polluted = computeChinaAqi({ ...NO_POLLUTION, pm25: 30.7, pm10: 34.6, o3: 260 });
+  assert.equal(polluted, 130); // 200→100、300→150 之间插值：100 + 60/100*50 = 130
+  assert.equal(aqiCategory(polluted), "轻度污染");
+  // O₃ 1h 断点：160→50、200→100、300→150、400→200、800→300、1200→400
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, o3: 160 }), 50);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, o3: 200 }), 100);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, o3: 400 }), 200);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, o3: 800 }), 300);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, o3: 1200 }), 400);
+});
+
+test("中国 AQI：NO₂ / SO₂ / CO 用 1 小时平均表（CO 由 μg/m³ 换成 mg/m³）", () => {
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, no2: 100 }), 50);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, no2: 700 }), 150);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, so2: 150 }), 50);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, so2: 650 }), 150);
+  // CO: 5000 μg/m³ = 5 mg/m³ → IAQI 50；12000 μg/m³ = 12 mg/m³ → 100 + 2/25*50 = 104
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, co: 5000 }), 50);
+  assert.equal(computeChinaAqi({ ...NO_POLLUTION, co: 12000 }), 104);
 });
 
 // ---------------------------------------------------------------------------
@@ -265,14 +290,26 @@ test("解析空气质量：计算 AQI 与分级；缺字段返回 null", () => {
   assert.equal(partial.co, null);
   assert.equal(parseAirQuality({ current: { pm2_5: null, pm10: null } }), null);
   assert.equal(parseAirQuality(null), null);
+  // O3 高时 AQI 必须被 O3 拉起来（回归：旧实现只算 PM → 会报「优」）
+  const ozoneDay = parseAirQuality({
+    current: { pm2_5: 12, pm10: 20, ozone: 260, nitrogen_dioxide: 20 },
+  });
+  assert.ok(ozoneDay);
+  assert.equal(ozoneDay.aqi, 130);
+  assert.equal(ozoneDay.category, "轻度污染");
+  assert.equal(primaryPollutantOf(ozoneDay), "O₃");
 });
 
-test("首要污染物：按本版 AQI 口径（PM2.5 / PM10 分指数），AQI ≤ 50 为「无」", () => {
-  assert.equal(primaryPollutantOf(30.7, 34.6), "无");
-  assert.equal(primaryPollutantOf(100, 120), "PM2.5");
-  assert.equal(primaryPollutantOf(10, 200), "PM10");
-  assert.equal(primaryPollutantOf(80, null), "PM2.5");
-  assert.equal(primaryPollutantOf(null, null), null);
+test("首要污染物：与 AQI 同一口径（六项取最大），AQI ≤ 50 为「无」", () => {
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, pm25: 30.7, pm10: 34.6 }), "无");
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, pm25: 100, pm10: 120 }), "PM2.5");
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, pm25: 10, pm10: 200 }), "PM10");
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, pm25: 80 }), "PM2.5");
+  assert.equal(primaryPollutantOf(NO_POLLUTION), null);
+  // O₃ 主导时首要污染物必须是 O₃（PM 都很低）
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, pm25: 10, pm10: 15, o3: 260 }), "O₃");
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, no2: 1200, pm25: 10 }), "NO₂");
+  assert.equal(primaryPollutantOf({ ...NO_POLLUTION, so2: 800, pm25: 10 }), "SO₂");
 });
 
 // ---------------------------------------------------------------------------
