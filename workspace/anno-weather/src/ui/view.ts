@@ -28,6 +28,7 @@ import type {
   WeatherSnapshot,
   WeatherState,
 } from "../weather/types";
+import { resolveSceneState, type SceneState } from "../weather/scene";
 
 export interface HourView {
   label: string;
@@ -120,6 +121,8 @@ export interface WeatherView {
   heroPill: string;
   heroMeta: string;
   heroSummaryHtml: string;
+  /** 校园情景状态（天气档位 + 昼夜），只按时间段变化 */
+  scene: SceneState;
   // 提醒卡
   alertCountText: string;
   alertText: string;
@@ -498,6 +501,7 @@ export function buildWeatherView(
       heroSummaryHtml: unavailable
         ? "天气数据暂不可用，<br>请稍后重试。"
         : "正在获取天气数据…",
+      scene: resolveSceneState(null),
       alertCountText: "—",
       alertText: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
       alertKind: "info",
@@ -534,6 +538,7 @@ export function buildWeatherView(
       `体感 ${fmtTemp(snapshot.apparentTemperature)} · ` +
       `最高 ${fmtTemp(today ? today.max : null)} · 最低 ${fmtTemp(today ? today.min : null)}`,
     heroSummaryHtml: summaryHtml(state, analysis),
+    scene: resolveSceneState(snapshot),
     alertCountText: `${analysis.alertCount} 项`,
     alertText: analysis.alertText,
     alertKind: analysis.alertKind,

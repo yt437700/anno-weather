@@ -875,6 +875,150 @@ test("设置模块：默认值 / 非法值回落 / key / 刷新间隔 / storage 
 });
 
 // ---------------------------------------------------------------------------
+// 校园情景：纯函数解析 + 情景 HTML 注入
+// ---------------------------------------------------------------------------
+
+const {
+  isNightHour,
+  hourOfObservedAt,
+  sceneWeatherFromCode,
+  resolveSceneState,
+  SCENE_RAIN_MM,
+  SCENE_HEAVY_RAIN_MM,
+} = artifactModule("weather/scene.js");
+const sceneUi = artifactModule("ui/scene.js");
+
+function sceneSnapshot(overrides = {}) {
+  const snapshot = snapshotOf(forecastPayload());
+  // 让 hourly[0] 的降水量可控
+  snapshot.hourly[0].precipMm = 0;
+  return Object.assign(snapshot, overrides);
+}
+
+test("情景：夜间判定的两个边界（<6 或 ≥19）", () => {
+  assert.equal(isNightHour(0), true);
+  assert.equal(isNightHour(5), true);
+  assert.equal(isNightHour(6), false);
+  assert.equal(isNightHour(18), false);
+  assert.equal(isNightHour(19), true);
+  assert.equal(isNightHour(23), true);
+  assert.equal(hourOfObservedAt("2026-12-27T02:30"), 2);
+  assert.equal(hourOfObservedAt("2026-12-27T19:05"), 19);
+  assert.equal(hourOfObservedAt("garbage"), null);
+  assert.equal(hourOfObservedAt("2026-12-27T25:00"), null);
+});
+
+test("情景：WMO code 分桶", () => {
+  assert.equal(sceneWeatherFromCode(0), "clear");
+  assert.equal(sceneWeatherFromCode(1), "partly");
+  assert.equal(sceneWeatherFromCode(2), "partly");
+  assert.equal(sceneWeatherFromCode(3), "overcast");
+  assert.equal(sceneWeatherFromCode(45), "fog");
+  assert.equal(sceneWeatherFromCode(48), "fog");
+  assert.equal(sceneWeatherFromCode(51), "drizzle");
+  assert.equal(sceneWeatherFromCode(57), "drizzle");
+  assert.equal(sceneWeatherFromCode(61), "rain");
+  assert.equal(sceneWeatherFromCode(63), "rain");
+  assert.equal(sceneWeatherFromCode(65), "heavy-rain");
+  assert.equal(sceneWeatherFromCode(80), "rain");
+  assert.equal(sceneWeatherFromCode(82), "heavy-rain");
+  assert.equal(sceneWeatherFromCode(71), "snow");
+  assert.equal(sceneWeatherFromCode(86), "snow");
+  assert.equal(sceneWeatherFromCode(95), "thunder");
+  assert.equal(sceneWeatherFromCode(99), "thunder");
+  assert.equal(sceneWeatherFromCode(null), "unknown");
+  assert.equal(sceneWeatherFromCode(1234), "unknown");
+});
+
+test("情景：code 缺失退回 icon；昼 / 夜由观测时刻决定", () => {
+  const day = sceneSnapshot({ code: 2, observedAt: "2026-12-27T14:00" });
+  assert.deepEqual(resolveSceneState(day), { weather: "partly", night: false });
+
+  const night = sceneSnapshot({ code: 0, observedAt: "2026-12-27T22:00" });
+  assert.deepEqual(resolveSceneState(night), { weather: "clear", night: true });
+
+  const noCode = sceneSnapshot({ code: null, icon: "heavy-rain", observedAt: "2026-12-27T14:00" });
+  assert.deepEqual(resolveSceneState(noCode), { weather: "heavy-rain", night: false });
+
+  assert.deepEqual(resolveSceneState(null), { weather: "unknown", night: false });
+});
+
+test("情景：当前小时降水量只在 drizzle / rain 之间升档", () => {
+  const drizzle = sceneSnapshot({ code: 51 });
+  drizzle.hourly[0].precipMm = 0.2;
+  assert.equal(resolveSceneState(drizzle).weather, "drizzle");
+
+  drizzle.hourly[0].precipMm = SCENE_RAIN_MM;
+  assert.equal(resolveSceneState(drizzle).weather, "rain");
+
+  drizzle.hourly[0].precipMm = SCENE_HEAVY_RAIN_MM;
+  assert.equal(resolveSceneState(drizzle).weather, "heavy-rain");
+
+  const thunder = sceneSnapshot({ code: 95 });
+  thunder.hourly[0].precipMm = 20;
+  assert.equal(resolveSceneState(thunder).weather, "thunder");
+
+  const snow = sceneSnapshot({ code: 71 });
+  snow.hourly[0].precipMm = 20;
+  assert.equal(resolveSceneState(snow).weather, "snow");
+
+  const clear = sceneSnapshot({ code: 0 });
+  clear.hourly[0].precipMm = 20;
+  assert.equal(resolveSceneState(clear).weather, "clear");
+});
+
+test("情景：WeatherView 携带 scene 状态（就绪 / 无数据）", () => {
+  const ready = buildWeatherView(readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-27T20:00" })));
+  assert.equal(ready.scene.weather, "clear");
+  assert.equal(ready.scene.night, true);
+
+  const empty = buildWeatherView({
+    phase: "loading",
+    snapshot: null,
+    source: "none",
+    error: "",
+    stale: false,
+    revision: 1,
+  });
+  assert.equal(empty.scene.weather, "unknown");
+});
+
+test("情景：SCENE_MARKUP 只有一个根节点、含 7 个校园图层组与灯光 use", () => {
+  for (const id of [
+    "campus-far",
+    "campus-buildings",
+    "campus-windows",
+    "campus-ground",
+    "campus-props",
+    "campus-people",
+    "campus-front",
+  ]) {
+    assert.ok(sceneUi.SCENE_MARKUP.includes(`id="${id}"`), `缺少图层组 ${id}`);
+  }
+  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-scene"'));
+  assert.ok(sceneUi.SCENE_MARKUP.includes('data-wx="unknown"'));
+  assert.ok(sceneUi.SCENE_MARKUP.includes('use href="#campus-windows"'));
+  // 校园 SVG 必须留透明天空（不能有整幅 sky rect）
+  assert.ok(!/id="campus-[a-z-]+"[^>]*>[\s\S]*<rect[^>]*width="900"[^>]*height="1200"/.test(sceneUi.CAMPUS_SCENE_SVG));
+  // Chromium 108 禁区：样式里不得出现这些新语法
+  for (const banned of ["color-mix(", "oklch(", "lch(", "text-wrap:balance", "& {"]) {
+    assert.ok(!sceneUi.SCENE_CSS.includes(banned), `SCENE_CSS 出现禁区语法 ${banned}`);
+  }
+  assert.ok(sceneUi.SCENE_CSS.includes("prefers-reduced-motion"));
+});
+
+test("情景：withCampusScene 插在 <section class=\"hero\"> 之前且不改动 rest", () => {
+  const html = '<main class="weather-ui"><header class="topbar"></header><section class="hero"></section><div class="footer-cap"></div></main>';
+  const out = sceneUi.withCampusScene(html);
+  const sceneAt = out.indexOf('class="awc-scene"');
+  const heroAt = out.indexOf('<section class="hero"');
+  assert.ok(sceneAt > -1 && heroAt > -1 && sceneAt < heroAt);
+  assert.ok(out.endsWith('<section class="hero"></section><div class="footer-cap"></div></main>'));
+  // 找不到锚点时原样返回
+  assert.equal(sceneUi.withCampusScene("<div></div>"), "<div></div>");
+});
+
+// ---------------------------------------------------------------------------
 // 执行
 // ---------------------------------------------------------------------------
 

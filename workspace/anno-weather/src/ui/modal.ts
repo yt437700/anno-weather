@@ -45,6 +45,7 @@ import {
   type SettingButtonSpec,
 } from "./pages";
 import { escapeHtml, type HourView, type WeatherView } from "./view";
+import { SCENE_CSS, withCampusScene } from "./scene";
 import type { WeatherSettings } from "../weather/settings";
 
 /** Modal 外壳（宿主渲染标题栏与关闭按钮）默认标题：取自负责人 HTML 的 <title> */
@@ -77,6 +78,8 @@ interface ModalRefs {
   activePage: number;
   /** 当前设置（设置页按钮改动后与 main 保持一致） */
   currentSettings: WeatherSettings | null;
+  /** 校园情景根节点（data-wx / data-night 切换天气与昼夜） */
+  scene: AnnoElement | null;
   heroArtUse: AnnoElement | null;
   heroTemp: AnnoElement | null;
   heroPill: AnnoElement | null;
@@ -208,7 +211,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     sessionId: string | null,
   ): Promise<ModalRefs> {
     const todaySections: AnnoElement[] = [];
-    for (const selector of [".hero", ".alert", ".hourly", ".details"]) {
+    for (const selector of [".awc-scene", ".hero", ".alert", ".hourly", ".details"]) {
       const el = await container.querySelector(selector);
       if (el) todaySections.push(el);
     }
@@ -218,6 +221,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       settingsKey: "",
       activePage: 0,
       currentSettings: null,
+      scene: await container.querySelector(".awc-scene"),
       heroArtUse: await container.querySelector(".hero__art use"),
       heroTemp: await container.querySelector(".hero__temp"),
       heroPill: await container.querySelector(".hero__pill"),
@@ -353,12 +357,12 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     await container.clear();
 
     const styleEl = await container.createElement("style");
-    await styleEl.setTextContent(WEATHER_UI_CSS + PAGES_CSS);
+    await styleEl.setTextContent(WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS);
     await container.appendChild(styleEl);
 
     const hostEl = await container.createElement("div");
     await hostEl.setAttribute("id", "anno-weather-ui-host");
-    await hostEl.setInnerHTML(expandOwnerHtml(WEATHER_UI_HTML) + EXTRA_SYMBOLS_SVG);
+    await hostEl.setInnerHTML(withCampusScene(expandOwnerHtml(WEATHER_UI_HTML)) + EXTRA_SYMBOLS_SVG);
     await container.appendChild(hostEl);
 
     const collected = await collectRefs(container, sessionId);
@@ -485,6 +489,11 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     if (r.heroMeta) await r.heroMeta.setTextContent(view.heroMeta);
     if (r.heroSummary) await r.heroSummary.setInnerHTML(view.heroSummaryHtml);
     if (r.heroArtUse) await r.heroArtUse.setAttribute("href", heroSymbol(view.heroIcon).href);
+    // ---- 校园情景：只按天气档位与昼夜切换（不重建 DOM） ----
+    if (r.scene) {
+      await r.scene.setAttribute("data-wx", view.scene.weather);
+      await r.scene.setAttribute("data-night", view.scene.night ? "1" : "0");
+    }
 
     // ---- 提醒卡 ----
     if (r.alertCount) await r.alertCount.setTextContent(view.alertCountText);
