@@ -22,3 +22,6 @@ workspace/plugins/*
 # DevKit 运行数据（data/ 可整体删除重建；保留说明文件）
 data/*
 !data/README.md
+
+# 文档截图
+docs/screenshots/

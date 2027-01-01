@@ -19,14 +19,14 @@
 | `src/ui/view.ts` | `WeatherState` + 设置 → `WeatherView`（今日文本 + 未来/空气/设置分页数据 + 浮窗提示 / 缓存徽标） | Base + 第二版 + 第三版 |
 | `src/ui/icons.ts` | 扩展天气 SVG 符号（含分页标题 `#u-calendar`）+ 浮窗小图标工具 + 提醒图标（冷/热/雨/风） | Base + 第二版 + 第三版 |
 | `src/ui/widget.ts` | 主页面常驻浮窗：右上角定位、高 64 宽自适应（≤240）单卡片 / 统一内容区 fade 轮播（天气主体 ↔ 图标+提醒）/ 挂载更新卸载（定时器生命周期） | Base + 第二版 |
-| `src/ui/pages.ts` | 详情分页（未来 / 趋势 / 空气 / 设置）：结构、`.awu-*` 样式、SVG 图表、空状态（`ui/` 源文件不改） | 新增（第三版） |
-| `src/ui/modal.ts` | 详情 Modal：宿主 Modal + 负责人 HTML/CSS + 五个分页切换 + 今日页数据绑定 + 设置页控件 | Base + 第三版 |
+| `src/ui/pages.ts` | 详情分页（未来 / 趋势 / 空气 / 设置）：结构、`.awu-*` 样式、SVG 图表、空状态；`expandOwnerHtml()` 把页面主体包进 `.awu-scroll` 独立滚动容器（`ui/` 源文件不改） | 新增（第三版）+ 第四版 |
+| `src/ui/modal.ts` | 详情 Modal：宿主 Modal + 负责人 HTML/CSS + 五个分页切换 + 今日页数据绑定 + 设置页控件；`MODAL_SCROLL_CSS` 滚动布局与 `resetScroll()` 分页归零 | Base + 第三版 + 第四版 |
 | `src/ui/generated.ts` | 构建期生成的 TypeScript 中间模块（`ui/` → 作用域化 CSS/字体内联/HTML），gitignore | 生成（不进 Git） |
 | `scripts/build-plugin.js` | **构建脚本**：清空产物目录 → `build-ui-assets` → `tsc --outDir <产物目录>` → 产物完整性校验 | 新增（本次） |
 | `scripts/build-ui-assets.js` | `ui/` → `src/ui/generated.ts` 的机械转写脚本（Node 工具） | 原有 |
-| `scripts/devkit-e2e.js` | 真实 Electron 验证 + 截图（先构建；沙箱移到仓库根 `.devkit/`；校验加载的是新产物；浮窗夹具与 fade 断言） | 更新（第二版） |
+| `scripts/devkit-e2e.js` | 真实 Electron 验证 + 截图（先构建；沙箱移到仓库根 `.devkit/`；浮窗夹具；详情 Modal 缩窗滚动：滚轮/触控板/触摸/五页归零/无双重滚动条） | 更新（第二版）+ 第四版 |
 | `scripts/build-guard-test.js` | 编译失败守卫测试（失败时产物目录无 `main.js`，不会误加载旧版本） | 新增（本次） |
-| `tests/weather-core.test.js`、`tests/weather-plugin.test.js`、`tests/helpers/fake-anno.js` | Node 单元测试与假 AnnoAPI（从独立产物目录加载编译产物） | 更新（路径，本次） |
+| `tests/weather-core.test.js`、`tests/weather-plugin.test.js`、`tests/helpers/fake-anno.js` | Node 单元测试与假 AnnoAPI（从独立产物目录加载编译产物）；滚动包裹结构 / 分页归零断言 | 更新（路径 + 第四版） |
 
 ## 2. 编译产物目录（`workspace/plugins/anno-weather/`）
 
@@ -54,8 +54,8 @@
 | `weather-data-contract.md` | 天气数据公共契约与缺失策略 |
 | `widget-redesign.md` | **第二版**：常驻浮窗统一内容区 UI 改造说明（布局、轮播序列/条件/实现、生命周期、验证与截图） |
 | `verification.md` | 构建与开发链路、单元测试、真实 Electron 验证与限制 |
-| `verification-report.json` | E2E 49 项逐条结果（机器可读，`verify:devkit` 自动写出） |
-| `screenshots/*.png` | 改造前后 / 天气主体 / 提醒内容 / fade 中间帧 / 详情 Modal 真实运行截图 |
+| `verification-report.json` | E2E 64 项逐条结果（机器可读，`verify:devkit` 自动写出） |
+| `screenshots/*.png` | 改造前后 / 天气主体 / 提醒内容 / fade 中间帧 / 详情 Modal 真实运行截图（含 `23–26-modal-scroll-*.png` 缩窗滚动） |
 
 ## 5. 仓库根文件
 

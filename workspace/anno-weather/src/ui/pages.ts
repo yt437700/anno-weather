@@ -627,17 +627,50 @@ export const PAGES_MARKUP: string =
   SETTING_PAGE_HTML;
 
 const FOOTER_CAP_MARKER = '<div class="footer-cap"';
+const TOPBAR_END_MARKER = "</header>";
+const SCROLL_OPEN = '<div class="awu-scroll"><div class="awu-scroll__inner">';
+const SCROLL_CLOSE = "</div></div>";
 
 /**
- * 把分页标记插入负责人 HTML：放在 `.footer-cap` 之前（在 `.weather-ui` 的纵向 flex 流里），
- * 不改负责人任何既有节点与样式。
+ * 把分页标记插入负责人 HTML，并把「页面主体」包进独立滚动容器（不改负责人节点与样式）：
+ *
+ *   main.weather-ui（flex 纵向）
+ *     ├─ header.topbar            导航区：固定在滚动区之外，始终可见
+ *     ├─ .awu-scroll              唯一的纵向滚动容器（flex:1 + min-height:0 + overflow-y:auto）
+ *     │    └─ .awu-scroll__inner  固定 749px 宽（保持负责人原始画布宽度，不被滚动条挤压）
+ *     │         ├─ 今日页四个 section（.hero/.alert/.hourly/.details）
+ *     │         └─ 未来 / 趋势 / 空气 / 设置 分页（.awu-page）
+ *     ├─ .footer-cap
+ *     └─ footer.footer            底部信息条：同样留在滚动区之外
+ *
+ * 分页标记放在 `.footer-cap` 之前（滚动区内的末尾），与负责人原本的纵向顺序一致。
  */
 export function expandOwnerHtml(ownerHtml: string): string {
-  const index = ownerHtml.indexOf(FOOTER_CAP_MARKER);
-  if (index >= 0) return ownerHtml.slice(0, index) + PAGES_MARKUP + ownerHtml.slice(index);
+  const footerIndex = ownerHtml.indexOf(FOOTER_CAP_MARKER);
   const mainEnd = ownerHtml.lastIndexOf("</main>");
-  if (mainEnd >= 0) return ownerHtml.slice(0, mainEnd) + PAGES_MARKUP + ownerHtml.slice(mainEnd);
-  return ownerHtml + PAGES_MARKUP;
+  const closeIndex = footerIndex >= 0 ? footerIndex : mainEnd;
+  if (closeIndex < 0) return ownerHtml + PAGES_MARKUP;
+
+  const headerEnd = ownerHtml.indexOf(TOPBAR_END_MARKER);
+  if (headerEnd >= 0 && headerEnd < closeIndex) {
+    const afterHeader = headerEnd + TOPBAR_END_MARKER.length;
+    return (
+      ownerHtml.slice(0, afterHeader) +
+      SCROLL_OPEN +
+      ownerHtml.slice(afterHeader, closeIndex) +
+      PAGES_MARKUP +
+      SCROLL_CLOSE +
+      ownerHtml.slice(closeIndex)
+    );
+  }
+  // 负责人 HTML 结构变化（找不到 </header>）时兜底：整段 main 内容进滚动容器
+  return (
+    ownerHtml.slice(0, closeIndex) +
+    SCROLL_OPEN +
+    PAGES_MARKUP +
+    SCROLL_CLOSE +
+    ownerHtml.slice(closeIndex)
+  );
 }
 
 // ---------------------------------------------------------------------------

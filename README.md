@@ -54,7 +54,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 | 插件 ID / 版本 | `anno-weather` / `0.1.0` |
 | 入口 | `workspace/anno-weather/src/main.ts`（tsc 编译产物 → 独立产物目录 `workspace/plugins/anno-weather/main.js`，DevKit 直接加载） |
 | 主页面浮窗 | 公告页右上角单卡片（宽度随内容自适应）：统一内容区交替显示天气主体（蓝色大字描述 + 温度）与本地提醒（fade 轮播），点击打开详情 |
-| 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS；五个分页：今日 / 未来 / 趋势 / 空气 / 设置（分页结构在 `src/ui/pages.ts`，不改 `ui/`） |
+| 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS；五个分页：今日 / 未来 / 趋势 / 空气 / 设置（分页结构在 `src/ui/pages.ts`，不改 `ui/`）；导航与底部固定，页面主体 `.awu-scroll` 独立纵向滚动（滚轮/触控板/触摸，切换分页回顶部） |
 | 数据来源 | Open-Meteo（预报 + 空气质量）；缓存走 `anno.storage`，日志走 `anno.logger` |
 | 设置 | 天气更新间隔（10/30/60 分钟）与浮窗天气提醒开关；`anno.storage` 键 `weather.settings.v1` 持久化 |
 | 状态处理 | 初始化中 / 加载中 / 成功 / 失败 / 数据暂不可用 / 数据不完整 / 缓存降级 |

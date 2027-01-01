@@ -205,9 +205,21 @@ test("点击浮窗打开宿主 Modal，内容使用负责人 HTML，重复点击
     assert.ok(styleEl, "应创建 <style> 元素承载负责人 CSS");
     assert.ok(styleEl.textContent.includes(".anno-weather-ui .weather-ui"));
     assert.ok(styleEl.textContent.includes("AnnoWeather Noto Sans SC"));
+    assert.ok(styleEl.textContent.includes(".awu-scroll"), "应注入滚动布局 CSS");
     const hostDiv = modal.container.created.find((el) => el.tag === "div");
     assert.ok(hostDiv.innerHTML.includes('class="weather-ui"'));
     assert.ok(hostDiv.innerHTML.includes("hero__temp"));
+    // 页面主体在独立滚动容器内；导航与底部信息条留在滚动区外
+    const scrollStart = hostDiv.innerHTML.indexOf('<div class="awu-scroll"><div class="awu-scroll__inner">');
+    const headerEnd = hostDiv.innerHTML.indexOf("</header>");
+    const footerCap = hostDiv.innerHTML.indexOf('<div class="footer-cap"');
+    assert.ok(scrollStart > headerEnd && headerEnd >= 0, "导航在滚动容器之外（上方）");
+    assert.ok(footerCap > scrollStart, "底部信息条在滚动容器之外（下方）");
+    const scrollHtml = hostDiv.innerHTML.slice(scrollStart, footerCap);
+    assert.ok(scrollHtml.includes('class="hero"'), "今日页主体在滚动容器内");
+    assert.ok(scrollHtml.includes('data-page="future"'), "分页在滚动容器内");
+    assert.ok(scrollHtml.includes('data-page="setting"'), "设置页在滚动容器内");
+    assert.ok(scrollHtml.endsWith("</div></div>"), "滚动容器在 footer-cap 之前闭合");
     assert.ok(hostDiv.innerHTML.includes("wx-hero-clear"), "应追加扩展天气符号");
     assert.equal(modal.container.appended.length, 2);
 
@@ -698,7 +710,7 @@ test("浮窗提醒图标映射与配色（冷 / 热 / 雨 / 风）", () => {
 // 6. 详情 Modal 分页：导航切换 / 页面内容 / 标题同步
 // ---------------------------------------------------------------------------
 
-test("Modal 分页：导航文案「空气」、切换只切 class（不重建 DOM）、标题同步", async () => {
+test("Modal 分页：导航文案「空气」、切换只切 class（仅换滚动容器实例）、标题同步", async () => {
   const env = createFakeAnno();
   const restore = mockHttps(okHttp());
   const plugin = loadPlugin();
@@ -739,6 +751,8 @@ test("Modal 分页：导航文案「空气」、切换只切 class（不重建 D
     assert.ok(hostDiv.innerHTML.includes('data-value="10"'));
 
     const createdBefore = container.created.length;
+    const clearCallsBefore = container.clearCalls;
+    const htmlCallsBefore = container.htmlCalls.length;
     const textsBefore = container.stub(".hero__temp").innerHTML;
 
     // 点击「未来」标签
@@ -754,7 +768,8 @@ test("Modal 分页：导航文案「空气」、切换只切 class（不重建 D
     assert.equal(await container.stub(".details").hasClass("awu-hidden"), true);
     assert.equal(modal.titles[modal.titles.length - 1], "天气 · 未来");
 
-    // 再点「空气」：只切 class / 标题，不重建 DOM
+    // 再点「空气」：只切 class / 标题，不重建页面内容；
+    // 每次切换只新建一个 .awu-scroll 包裹层（把同一内容搬进新实例 → scrollTop 恒为 0）
     tabs[3].listenerEvents[0].callback({ type: "click" });
     await waitFor(
       async () => (await container.stub('[data-page="air"]').hasClass("awu-page--visible")) === true,
@@ -763,8 +778,15 @@ test("Modal 分页：导航文案「空气」、切换只切 class（不重建 D
     );
     assert.equal(await container.stub('[data-page="future"]').hasClass("awu-page--visible"), false);
     assert.equal(modal.titles[modal.titles.length - 1], "天气 · 空气");
-    assert.equal(container.created.length, createdBefore, "分页切换不应重建 DOM");
-    assert.equal(container.stub(".hero__temp").innerHTML, textsBefore);
+    assert.equal(container.clearCalls, clearCallsBefore, "分页切换不应清空/重建内容");
+    assert.equal(container.htmlCalls.length, htmlCallsBefore, "分页切换不应重写内容 HTML");
+    assert.equal(container.stub(".hero__temp").innerHTML, textsBefore, "页面内容句柄保持有效");
+    const newWrappers = container.created.slice(createdBefore);
+    assert.equal(newWrappers.length, 2, "两次分页切换各新建一个滚动容器实例");
+    assert.ok(
+      newWrappers.every((el) => el.classes.has("awu-scroll")),
+      "新建的只能是 .awu-scroll 滚动容器（不重建页面节点）",
+    );
 
     // 切回今日：今日页四个 section 恢复显示，分页隐藏
     tabs[0].listenerEvents[0].callback({ type: "click" });

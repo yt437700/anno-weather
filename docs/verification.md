@@ -1,10 +1,87 @@
-# 验证记录（第三版：天气详情 Modal 剩余分页）
+# 验证记录（第四版：天气详情视图上下滚动修复）
 
 > 所有命令都在 `workspace/anno-weather/` 下执行（`npm install` 只装 typescript devDependency）。
 > E2E 在启动前会删除本插件的存储文件（`data/plugin-data/anno-weather.json`），使验证从冷启动开始；
 > 等的是「本次实时取数成功」后的实时态，截图不展示缓存态。
 
-## 0. 本次（第三版）详情 Modal 剩余分页
+## 0. 本次（第四版补充 Bug）：天气详情视图上下滚动失效
+
+### 真正的根因（不是 `position: fixed`）
+
+宿主 Modal 外壳（SDK 渲染代理创建，插件不能改它的内联样式）：
+- overlay 是 `position: fixed`（这本身没问题）；
+- panel 是固定 `height: 940px` + `max-height: calc(100vh - 32px)` + `overflow: hidden`；
+- 内容槽 `[data-anno-modal-content]` 是 `flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px`
+  ——**它是宿主外壳里唯一的滚动容器，而且连导航一起滚**。
+
+插件这一层（修复前）：`#anno-weather-ui-host` / `.anno-weather-ui` 都是 `height: auto`，
+`.weather-ui` 是固定 749px 宽、按内容自然高度（854px）的 `overflow: hidden` 画布。
+**高度链断在 `.weather-ui`**：
+
+1. 窗口变矮时由宿主内容槽滚动 —— `.topbar` 导航和底部信息条跟着内容一起滚出可视区
+   （不满足「导航保持可见，仅页面主体滚动」）；
+2. `.weather-ui` 自身 `overflow: hidden`、没有可滚动区域，画布内任何超过 854px 的内容
+   没有滚动出口（`.awu-page` 是固定 696px 高的 flex 盒子，内容被裁掉且无法滚到）；
+3. 切换分页时滚动位置不复位（停在上一页的半截位置）；
+4. 宿主内容槽一旦滚起来就是「整窗滚动」，加上 749px 固定画布，还会出现双滚动条/横向裁切风险。
+
+### 修改位置
+
+- `workspace/anno-weather/src/ui/pages.ts` `expandOwnerHtml()`：
+  在负责人 HTML 的 `</header>` 之后、`.footer-cap` 之前包一层
+  `<div class="awu-scroll"><div class="awu-scroll__inner">…</div></div>`；
+  `.topbar` 导航与底部信息条留在滚动区外，负责人节点与样式零改动。
+- `workspace/anno-weather/src/ui/modal.ts` `MODAL_SCROLL_CSS`（注入在负责人 CSS 之后）：
+  - 补全高度链：`[data-anno-modal-content] → #anno-weather-ui-host(height:100%) →
+    .anno-weather-ui(height:100%) → .weather-ui(flex:0 1 auto; max-height:100%; min-height:0)`；
+  - `.awu-scroll` 唯一纵向滚动容器：`flex:1 1 auto; min-height:0; overflow-y:auto;
+    overflow-x:hidden; overscroll-behavior:contain; touch-action:pan-y; -webkit-overflow-scrolling:touch`；
+  - `.awu-scroll__inner` 固定 749px 宽（8px 滚动条只占右侧 18px 外边距，不挤压画布、无横向滚动条）；
+  - CSS `order` 固定视觉顺序「导航 → 页面主体 → 底部信息条」。
+- `workspace/anno-weather/src/ui/modal.ts` `selectPage()` + `resetScroll()`：
+  切换分页时新建一个 `.awu-scroll` 容器、把同一内容包裹层搬进去再移除旧容器
+  （新容器 `scrollTop` 恒为 0；SDK v1 没有 scrollTop 接口，「摘除再挂回」依赖浏览器
+  是否恰好在两次 IPC 之间布局，实测有竞态）；页面节点 / 句柄 / 事件订阅全部保留。
+- `workspace/anno-weather/tests/weather-plugin.test.js`：断言滚动包裹结构（导航/底部在滚动区外、
+  分页在滚动区内）与分页切换只换滚动容器实例、不重写内容 HTML。
+- `workspace/anno-weather/scripts/devkit-e2e.js`：新增 9 条滚动断言 + 截图 `23–26-modal-scroll-*.png`。
+
+### 验证结果（真实 Electron + 真实 DOM + 真实鼠标/触摸事件）
+
+缩小视口到 768×541（内容 714px 明显溢出）后实测：
+
+```
+ok   缩小窗口高度后：页面主体 .awu-scroll 是唯一纵向滚动容器（min-height:0 / overflow-y:auto），
+     宿主内容槽不滚动（无双滚动条）
+     scroll={sh:714,ch:311,cw:742,innerW:749}  content={scrollH:456,clientH:456}
+     scrollables=1（仅 .awu-scroll）
+ok   缩小窗口后导航与底部信息条仍完整可见（面板不随内容拉长）
+     panel=736×509（≤ 视口 541-32）；topbar offsetTop=18 h=55；footer offsetTop=402 h=49（均在画布内）
+ok   鼠标滚轮可以向下滚动到最底部（滚轮事件未被上层容器阻止）
+     mid=278.5 bottom=402.94 max=403 wheelEvents={count:2,prevented:0}
+ok   滚动时面板 / 导航 / 底部信息条位置不变（仅页面主体滚动，无布局跳动）
+ok   鼠标滚轮可以滚回顶部（scrollTop 归 0）
+ok   触控板小步滚动（deltaY=40）也能滚动页面主体： top=37.1
+ok   触摸滑动（touchMove）同样可以滚动页面主体： top=241.4
+ok   五个分页（今日/未来/趋势/空气/设置）均可独立滚动到底部，切换分页后滚动位置默认回到顶部
+     （每页 topAfterSwitch=0、sh=714、ch=311、底部=402.94=+max=403、scrollables=1）
+ok   恢复窗口高度后：内容不溢出时内部滚动容器不出现滚动条，面板尺寸恢复原值
+     scroll={sh:714,ch:714} scrollables=0  panelH=910（= 原值）
+```
+
+- `npm run typecheck` 通过；`npm test` weather-core **30/30** + weather-plugin **15/15**；
+  `npm run test:build-guard` 通过；`npm run verify:devkit` **64/64 通过，0 失败**。
+- 真实运行截图：
+  - `23-modal-scroll-bottom.png`：缩窗后滚到底部（导航 + 底部信息条仍可见，页面主体滚到「更多详情」）；
+  - `24-modal-scroll-top.png`：缩窗后回到顶部（首屏：导航 + 当前天气 + 提醒卡）；
+  - `25-modal-scroll-future.png`：缩窗后「未来」页滚动到底部；
+  - `26-modal-scroll-air.png`：缩窗后「空气」页滚动到底部。
+- 说明：`24` 中右侧细滚动条是 `.awu-scroll` 的 8px 滚动条，位于负责人 18px 右边距内，
+  不遮挡卡片、无横向滚动条；正常窗口高度下 `scrollHeight === clientHeight`，不出现滚动条。
+- 额外交互说明：滚轮事件在 window 冒泡阶段 `defaultPrevented === false`（未被上层容器阻止）；
+  触摸事件通过 `Input.dispatchTouchEvent` 验证；触控板用 `deltaY=40` 小步长验证。
+
+## 0.1 第三版（保留）：详情 Modal 剩余分页
 
 在「今日」页保持原样的前提下，补齐详情 Modal 的 **未来 / 趋势 / 空气 / 设置** 四个分页，
 并把导航「空气质量」统一改为「空气」（五个标签等宽 141px）。
@@ -217,7 +294,11 @@ ok   运行期间没有未处理的插件异常（anno-weather 的 warn/error �
 | `docs/screenshots/19-modal-future-empty.png` | **本次**：夹具——无数据时的「未来」空状态 |
 | `docs/screenshots/20-modal-trend-empty.png` | **本次**：夹具——无数据时的「趋势」空状态（无伪造曲线） |
 | `docs/screenshots/21-modal-air-partial.png` | **本次**：夹具——部分污染物缺失（显示「—」，不显示 0） |
-| `docs/screenshots/22-modal-future-partial.png` | **本次**：夹具——部分日期/温度缺失（显示「—」） |
+| `docs/screenshots/22-modal-future-partial.png` | 夹具——部分日期/温度缺失（显示「—」） |
+| `docs/screenshots/23-modal-scroll-bottom.png` | **本次（第四版）**：缩窗 768×541 后「今日」页滚到底（导航/底部信息条仍可见） |
+| `docs/screenshots/24-modal-scroll-top.png` | **本次（第四版）**：缩窗后滚回顶部（首屏） |
+| `docs/screenshots/25-modal-scroll-future.png` | **本次（第四版）**：缩窗后「未来」页滚到底 |
+| `docs/screenshots/26-modal-scroll-air.png` | **本次（第四版）**：缩窗后「空气」页滚到底 |
 
 ### 与负责人 UI 的一致性
 
