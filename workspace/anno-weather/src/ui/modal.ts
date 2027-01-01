@@ -17,7 +17,14 @@
  *   - 今日页四个 section（.hero/.alert/.hourly/.details）与四个 `.awu-page` 二选一显示
  *     （加 `.awu-hidden` / `.awu-page--visible`），两者高度完全相同（714px）→ 布局不跳动；
  *   - 导航文案按需求把「空气质量」统一为「空气」（只改该标签文字，不改负责人 HTML 源文件）；
- *   - 切换分页时同步宿主 Modal 标题（天气 · 今日/未来/趋势/空气/设置）。
+ *   - 切换分页时同步宿主 Modal 标题（天气 · 今日/未来/趋势/空气/设置），并把页面主体
+ *     滚动回顶部（`.awu-scroll`）。
+ *
+ * 滚动布局（见 MODAL_SCROLL_CSS）：
+ *   - 导航 `.topbar` 与底部信息条留在滚动区外，始终可见；
+ *   - 页面主体（今日页四个 section + 四个 `.awu-page`）位于 `.awu-scroll` 内，它是
+ *     唯一的纵向滚动容器（`flex:1 + min-height:0 + overflow-y:auto`）；内容不溢出时
+ *     不出现滚动条，宿主内容槽不滚动（不会出现双重滚动条）。
  *
  * 数据绑定：DOM 建好后用 container.querySelector/All（受控容器范围查询）拿句柄并缓存，
  * 之后状态变化只对已缓存的句柄 setTextContent / setAttribute，不再重复查询与重建。
@@ -62,6 +69,84 @@ export const MODAL_TITLE = "天气 · 今日";
 export const MODAL_WIDTH = 781;
 export const MODAL_HEIGHT = 984;
 
+/**
+ * 详情 Modal 的滚动布局 CSS（追加在负责人 CSS 之后，只补布局约束，不改视觉）。
+ *
+ * 根因回顾（修复前）：
+ *   - 宿主 Modal 外壳：overlay 是 `position: fixed`；panel 是固定 `height: 940px` +
+ *     `max-height: calc(100vh - 32px)` + `overflow: hidden`；内容槽
+ *     `[data-anno-modal-content]` 是 `flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px`
+ *     ——它是宿主提供的唯一滚动容器，**包含导航**；
+ *   - 插件注入的 `.weather-ui` 是固定 749px 宽、按内容自然高度（854px）的
+ *     `overflow: hidden` 画布，外层的 `#anno-weather-ui-host` / `.anno-weather-ui`
+ *     没有高度约束（`height: auto`）。于是高度链断在 `.weather-ui`：
+ *       · 窗口变矮时是宿主内容槽在滚，`.topbar` 导航跟着滚出可视区；
+ *       · `.weather-ui` 自身是 `overflow: hidden` 的固定画布，画布内部任何超出 854px
+ *         的内容都没有可滚动的出口（被裁掉）；
+ *       · 切换分页时滚动位置也不复位。
+ * 这里把高度链补全（内容槽 → #anno-weather-ui-host → .anno-weather-ui → .weather-ui），
+ * 让 `.weather-ui` 在空间不足时收缩而不是撑破内容槽，并让 `.awu-scroll`
+ * 成为唯一的纵向滚动容器（导航 .topbar 与底部信息条留在滚动区外）。
+ */
+export const MODAL_SCROLL_CSS: string = `
+/* ---- 详情 Modal 滚动布局（追加在负责人 CSS 之后，只补布局，不改视觉） ---- */
+#anno-weather-ui-host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.anno-weather-ui {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+.anno-weather-ui .weather-ui {
+  flex: 0 1 auto;
+  max-height: 100%;
+  min-height: 0;
+}
+/* 视觉顺序固定为：导航(1) → 页面主体(2) → 底部信息条(3/4)。
+   这样滚动容器可以在切换分页时换成新建的实例（天然 scrollTop=0），
+   不受 DOM 追加顺序影响。 */
+.anno-weather-ui .weather-ui > .topbar { order: 1; }
+.anno-weather-ui .weather-ui > .awu-scroll { order: 2; }
+.anno-weather-ui .weather-ui > .footer-cap { order: 3; }
+.anno-weather-ui .weather-ui > .footer { order: 4; }
+/* 页面主体：唯一的纵向滚动容器（导航 / 底部信息条在它外面，不随内容滚动） */
+.anno-weather-ui .awu-scroll {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+/* 固定 749px 宽：滚动条只占用右侧 18px 外边距，不挤压负责人原始画布 */
+.anno-weather-ui .awu-scroll__inner {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: 749px;
+  min-height: 0;
+}
+.anno-weather-ui .awu-scroll::-webkit-scrollbar { width: 8px; }
+.anno-weather-ui .awu-scroll::-webkit-scrollbar-track { background: transparent; }
+.anno-weather-ui .awu-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(70, 88, 124, 0.28);
+}
+.anno-weather-ui .awu-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(70, 88, 124, 0.42);
+}
+`;
+
 const HOUR_COUNT = 6;
 /** 折线图 6 个点的横坐标（与负责人 HTML 的 svg 坐标一致） */
 const CHART_X = [66.25, 182.75, 299.25, 415.75, 532.25, 648.75];
@@ -71,6 +156,8 @@ const CHART_BOTTOM_Y = 172;
 const CHART_FLAT_Y = 160;
 
 interface ModalRefs {
+  /** Modal 受控容器（重建滚动容器时用 createElement） */
+  container: AnnoModalContainer;
   /** 内容所属的页面会话；变化即说明旧文档已销毁、需要重建 */
   sessionId: string | null;
   /** 最近一次写入的 WeatherView.revision */
@@ -118,6 +205,9 @@ interface ModalRefs {
   updatedText: AnnoElement | null;
   // 导航与分页
   mainEl: AnnoElement | null;
+  /** 页面主体滚动容器（.awu-scroll）与其内容包裹层（.awu-scroll__inner） */
+  scrollArea: AnnoElement | null;
+  scrollInner: AnnoElement | null;
   tabs: AnnoElement[];
   airTabLabel: AnnoElement | null;
   todaySections: AnnoElement[];
@@ -242,6 +332,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       if (el) todaySections.push(el);
     }
     return {
+      container,
       sessionId,
       revision: -1,
       settingsKey: "",
@@ -281,6 +372,8 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       sourceText: (await container.querySelectorAll(".footer__item--source span"))[0] ?? null,
       updatedText: (await container.querySelectorAll(".footer__item--updated span"))[1] ?? null,
       mainEl: await container.querySelector(".weather-ui"),
+      scrollArea: await container.querySelector(".awu-scroll"),
+      scrollInner: await container.querySelector(".awu-scroll__inner"),
       tabs: await container.querySelectorAll(".tab"),
       airTabLabel: await container.querySelector(".tab--air span"),
       todaySections,
@@ -296,9 +389,34 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     };
   }
 
-  /** 切换分页（只切 class / 标题，不重建 DOM，布局高度不变） */
+  /**
+   * 分页切换后把页面主体滚动回顶部（需求：切换分页默认从页面顶部开始）。
+   *
+   * SDK v1 的 AnnoElement 没有 scrollTop 读写入口，也拿不到渲染帧回调：如果只是把
+   * `.awu-scroll__inner` 摘除再挂回，浏览器是否在两次 IPC 之间完成过一次布局是不确定的
+   * （scrollTop 只在布局/渲染时才会被夹回 0），实测会时灵时不灵。
+   * 因此这里新建一个 `.awu-scroll` 容器、把内容包裹层整体搬进去，再移除旧容器：
+   * 新建元素的 scrollTop 恒为 0，结果不依赖时序；节点、句柄、事件订阅全部保留，
+   * 视觉顺序由 CSS `order` 固定（导航 → 主体 → 底部信息条）。
+   */
+  async function resetScroll(r: ModalRefs): Promise<void> {
+    if (!r.scrollArea || !r.scrollInner || !r.mainEl) return;
+    try {
+      const next = await r.container.createElement("div");
+      await next.addClass("awu-scroll");
+      await next.appendChild(r.scrollInner);
+      await r.mainEl.appendChild(next);
+      await r.scrollArea.remove();
+      r.scrollArea = next;
+    } catch {
+      // 旧文档句柄已失效：随后由内容重建恢复
+    }
+  }
+
+  /** 切换分页（只切 class / 标题，不重建 DOM，布局高度不变；切换后滚动回顶部） */
   async function selectPage(r: ModalRefs, index: number, updateTitle: boolean): Promise<void> {
     const pageIndex = Math.max(0, Math.min(PAGE_NAMES.length - 1, Math.trunc(index)));
+    const changed = r.activePage !== pageIndex;
     r.activePage = pageIndex;
     for (let i = 0; i < r.tabs.length; i += 1) {
       const tab = r.tabs[i];
@@ -324,6 +442,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     if (r.mainEl) {
       await r.mainEl.setAttribute("aria-label", `天气界面（${PAGE_NAMES[pageIndex]}）`);
     }
+    if (changed) await resetScroll(r);
     const m = modal;
     if (updateTitle && m && !m.destroyed) {
       try {
@@ -397,9 +516,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     await container.clear();
 
     const styleEl = await container.createElement("style");
-    await styleEl.setTextContent(
-      WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS + FACTS_CSS + FIRST_SCREEN_CSS,
-    );
+    await styleEl.setTextContent(WEATHER_UI_CSS + MODAL_SCROLL_CSS + PAGES_CSS);
     await container.appendChild(styleEl);
 
     const hostEl = await container.createElement("div");

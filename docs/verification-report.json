@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T15:02:50.587Z",
+  "generatedAt": "2026-12-28T04:32:44.726Z",
   "sdkRepo": "/data/projects/annoapp-electron/anno-elec",
   "sandbox": ".devkit",
   "artifact": {
@@ -8,7 +8,7 @@
     "files": 13,
     "mainSha256": "9f80eb03911941cd1ef563294e8020f7ce70036f05a7a9bf4c012c3f2cac5ad7"
   },
-  "total": 59,
+  "total": 64,
   "failed": 0,
   "results": [
     {
@@ -44,17 +44,17 @@
     {
       "name": "DevKit 实际加载的是独立产物目录的新编译产物（modulePath=anno-weather/main.js，构建后初始化）",
       "ok": true,
-      "detail": "{\"modulePath\":\"anno-weather/main.js\",\"initializedAt\":\"2026-12-27T15:02:11.735Z\",\"artifactDir\":\"workspace/plugins/anno-weather\"}"
+      "detail": "{\"modulePath\":\"anno-weather/main.js\",\"initializedAt\":\"2026-12-28T04:32:07.424Z\",\"artifactDir\":\"workspace/plugins/anno-weather\"}"
     },
     {
       "name": "主页面浮窗已挂载到公告页（position:fixed，唯一一个）",
       "ok": true,
-      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[169.94998168945312,63.99544906616211]}"
+      "detail": "{\"position\":\"fixed\",\"count\":1,\"size\":[156.27272033691406,63.99544906616211]}"
     },
     {
       "name": "浮窗展示实时天气数据（天气主体：描述 + 温度，非缓存）",
       "ok": true,
-      "detail": "晴13°C今天较冷晴13°C"
+      "detail": "晴19°C晴19°C"
     },
     {
       "name": "浮窗 HTML 是统一内容区单卡片结构（.aw-stage + 单个 slide，无上下两行）",
@@ -64,17 +64,17 @@
     {
       "name": "浮窗统一内容区显示天气主体：蓝色描述 + 深色温度水平排列，卡片紧凑 64 高、上下留白减少",
       "ok": true,
-      "detail": "{\"width\":169.94998168945312,\"height\":63.99544906616211,\"paddingTop\":\"8px\",\"paddingBottom\":\"8px\",\"paddingLeft\":\"16px\",\"paddingRight\":\"16px\",\"stageWidth\":135.96817016601562,\"stageClientWidth\":136,\"stageScrollWidth\":136,\"temp\":\"13°C\",\"tempFontSize\":\"32px\",\"tempColor\":\"rgb(32, 33, 36)\",\"desc\":\"晴\",\"descColor\":\"rgb(59, 130, 246)\",\"descFontSize\":\"32px\",\"sameRow\":true,\"stageCount\":1,\"slideCount\":1,\"badge\":\"\",\"badgeVisible\":false,\"aria\":\"天气：晴，13°C，今天较冷。点击查看天气详情\",\"rootCount\":1}"
+      "detail": "{\"width\":156.27272033691406,\"height\":63.99544906616211,\"paddingTop\":\"8px\",\"paddingBottom\":\"8px\",\"paddingLeft\":\"16px\",\"paddingRight\":\"16px\",\"stageWidth\":122.29090118408203,\"stageClientWidth\":122,\"stageScrollWidth\":122,\"temp\":\"19°C\",\"tempFontSize\":\"32px\",\"tempColor\":\"rgb(32, 33, 36)\",\"desc\":\"晴\",\"descColor\":\"rgb(59, 130, 246)\",\"descFontSize\":\"32px\",\"sameRow\":true,\"stageCount\":1,\"slideCount\":1,\"badge\":\"\",\"badgeVisible\":false,\"aria\":\"天气：晴，19°C。点击查看天气详情\",\"rootCount\":1}"
     },
     {
       "name": "卡片宽度按内容自适应（无多余左右空白，最大宽度 240，内容不裁切）",
       "ok": true,
-      "detail": "{\"width\":169.94998168945312,\"stageWidth\":135.96817016601562,\"paddingX\":[\"16px\",\"16px\"],\"scroll\":[136,136]}"
+      "detail": "{\"width\":156.27272033691406,\"stageWidth\":122.29090118408203,\"paddingX\":[\"16px\",\"16px\"],\"scroll\":[122,122]}"
     },
     {
       "name": "浮窗固定在页面右上角（right 14 安全间距，位于右半区）",
       "ok": true,
-      "detail": "{\"viewportW\":768,\"viewportH\":942,\"left\":584.05908203125,\"right\":754.0090637207031,\"top\":11.999999046325684,\"bottom\":75.9954481124878,\"width\":169.94998168945312,\"height\":63.99544906616211,\"rightGap\":13.990936279296875,\"cr\":null,\"overlapCr\":false}"
+      "detail": "{\"viewportW\":768,\"viewportH\":942,\"left\":597.736328125,\"right\":754.0090484619141,\"top\":11.999999046325684,\"bottom\":75.9954481124878,\"width\":156.27272033691406,\"height\":63.99544906616211,\"rightGap\":13.990951538085938,\"cr\":null,\"overlapCr\":false}"
     },
     {
       "name": "浮窗不遮挡右上角已有交互卡片（#cr-bar，顺延到其下方并保留间距）",
@@ -90,26 +90,6 @@
       "name": "已保存主页面浮窗截图",
       "ok": true,
       "detail": "docs/screenshots/01-main-page-widget*.png"
-    },
-    {
-      "name": "真实运行时同一内容区轮播到提醒（不再是两行，卡片高度保持 64）",
-      "ok": true,
-      "detail": "{\"text\":\"今天较冷\",\"width\":169.94998168945312,\"height\":63.99544906616211,\"kind\":\"aw-slide aw-slide--reminder aw-slide--enter aw-slide--visible\",\"stageCount\":1,\"visibleWeather\":false,\"iconColor\":\"rgb(59, 130, 246)\",\"iconWidth\":23.999998092651367,\"iconHeight\":23.999998092651367,\"textFontSize\":\"26px\",\"sameRow\":true}"
-    },
-    {
-      "name": "提醒内容为图标 + 文字水平排列（垂直居中、图标着色、不撑高卡片）",
-      "ok": true,
-      "detail": "{\"text\":\"今天较冷\",\"iconColor\":\"rgb(59, 130, 246)\",\"iconSize\":[24,24],\"textFontSize\":\"26px\",\"sameRow\":true}"
-    },
-    {
-      "name": "已保存真实运行提醒截图",
-      "ok": true,
-      "detail": "docs/screenshots/01-main-page-widget-reminder*.png"
-    },
-    {
-      "name": "天气主体周期性恢复显示（提醒 → 天气主体）",
-      "ok": true,
-      "detail": "{\"text\":\"晴13°C今天较冷今天较冷晴13°C\",\"width\":169.94998168945312,\"height\":63.99544906616211}"
     },
     {
       "name": "浮窗统一内容区夹具渲染正确（天气主体 / 提醒较冷·较热·有雨·风大 / 缓存 / 不可用 / 加载中）",
@@ -144,12 +124,12 @@
     {
       "name": "窗口缩放到 520 宽后仍贴合右上方（right 安全间距、位于右半区、不遮挡 #cr-bar）",
       "ok": true,
-      "detail": "{\"viewportW\":520,\"viewportH\":720,\"left\":336.20452880859375,\"right\":506.1545104980469,\"top\":11.999999046325684,\"bottom\":75.9954481124878,\"width\":169.94998168945312,\"height\":63.99544906616211,\"rightGap\":13.845489501953125,\"crBottom\":null,\"overlapCr\":false}"
+      "detail": "{\"viewportW\":520,\"viewportH\":720,\"left\":349.8818054199219,\"right\":506.15452575683594,\"top\":11.999999046325684,\"bottom\":75.9954481124878,\"width\":156.27272033691406,\"height\":63.99544906616211,\"rightGap\":13.845474243164062,\"crBottom\":null,\"overlapCr\":false}"
     },
     {
       "name": "窗口放大到 1024 宽后仍贴合右上角（right 14 安全间距，位于右半区）",
       "ok": true,
-      "detail": "{\"viewportW\":1024,\"viewportH\":768,\"left\":839.7681274414062,\"right\":1009.7181091308594,\"top\":11.999999046325684,\"width\":169.94998168945312,\"height\":63.99544906616211,\"rightGap\":14.281890869140625}"
+      "detail": "{\"viewportW\":1024,\"viewportH\":768,\"left\":853.4453735351562,\"right\":1009.7180938720703,\"top\":11.999999046325684,\"width\":156.27272033691406,\"height\":63.99544906616211,\"rightGap\":14.281906127929688}"
     },
     {
       "name": "缩放测试后恢复原视口（后续 Modal 与 reload 验证不受影响）",
@@ -169,32 +149,32 @@
     {
       "name": "Modal 内是负责人提供的 HTML（.weather-ui 已渲染、数值已填）",
       "ok": true,
-      "detail": "hero__temp=13 hero__pill=晴"
+      "detail": "hero__temp=19 hero__pill=晴"
     },
     {
       "name": "未来 6 小时数据绑定（6 列：标签/温度/图标）",
       "ok": true,
-      "detail": "{\"labels\":[\"现在\",\"0时\",\"1时\",\"2时\",\"3时\",\"4时\"],\"temps\":[\"13°\",\"13°\",\"13°\",\"12°\",\"13°\",\"13°\"],\"icons\":[\"#wx-hour-clear\",\"#wx-hour-clear\",\"#wx-hour-clear\",\"#wx-hour-clear\",\"#wx-hour-clear\",\"#wx-hour-clear\"]}"
+      "detail": "{\"labels\":[\"现在\",\"13时\",\"14时\",\"15时\",\"16时\",\"17时\"],\"temps\":[\"19°\",\"19°\",\"19°\",\"19°\",\"18°\",\"17°\"],\"icons\":[\"#wx-hour-clear\",\"#wx-hour-clear\",\"#wx-hour-partly\",\"#wx-hour-clear\",\"#wx-hour-clear\",\"#wx-hour-clear\"]}"
     },
     {
       "name": "更多详情 4 项已绑定真实数据",
       "ok": true,
-      "detail": "[\"今天无明显降水（0%）\",\"最高 16°，最低 13°\",\"东北风 2级，阵风 3级\",\"优（AQI 42）\"]"
+      "detail": "[\"今天无明显降水（0%）\",\"最高 19°，最低 12°\",\"东北风 2级，阵风 4级\",\"优（AQI 37）\"]"
     },
     {
       "name": "主卡结论 / 提醒 / 体感-高低温已绑定",
       "ok": true,
-      "detail": "{\"summary\":\"天气偏冷， / 降水可能性较小。\",\"meta\":\"体感 11° · 最高 16° · 最低 13°\",\"alertCount\":\"0 项\"}"
+      "detail": "{\"summary\":\"天气凉爽， / 降水可能性较小。\",\"meta\":\"体感 19° · 最高 19° · 最低 12°\",\"alertCount\":\"0 项\"}"
     },
     {
       "name": "底部数据来源与更新时间是真实信息（Open-Meteo，实时态不带“缓存”）",
       "ok": true,
-      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月27日 23:02\"}"
+      "detail": "{\"source\":\"数据来源：Open-Meteo\",\"updated\":\"更新时间：12月28日 12:32\"}"
     },
     {
       "name": "折线图按真实温度重算（path d / 圆点坐标已更新）",
       "ok": true,
-      "detail": "[\"152.80\",\"162.40\",\"167.20\",\"172.00\",\"167.20\",\"148.00\"]"
+      "detail": "[\"156.84\",\"151.79\",\"148.00\",\"151.79\",\"160.63\",\"172.00\"]"
     },
     {
       "name": "负责人字体生效（Noto Sans SC / Bootstrap Icons 均 loaded）",
@@ -224,7 +204,7 @@
     {
       "name": "「未来」页：7 天列表（日期+星期/图标/天气描述/降水概率/最低最高温度），今天高亮",
       "ok": true,
-      "detail": "{\"height\":696,\"rowCount\":7,\"tags\":[\"今天\",\"明天\",\"周二\",\"周三\",\"周四\",\"周五\",\"周六\"],\"dates\":[\"12月27日\",\"12月28日\",\"12月29日\",\"12月30日\",\"12月31日\",\"1月1日\",\"1月2日\"],\"descs\":[\"阴\",\"多云\",\"阴\",\"雾\",\"雾\",\"阴\",\"小毛毛雨\"],\"rains\":[\"降水 0%\",\"降水 0%\",\"降水 2%\",\"降水 4%\",\"降水 2%\",\"降水 27%\",\"降水 34%\"],\"mins\":[\"13°\",\"12°\",\"15°\",\"15°\",\"18°\",\"19°\",\"17°\"],\"maxs\":[\"16°\",\"21°\",\"20°\",\"26°\",\"24°\",\"22°\",\"21°\"],\"icons\":[\"#wx-hour-overcast\",\"#wx-hour-partly\",\"#wx-hour-overcast\",\"#wx-hour-fog\",\"#wx-hour-fog\",\"#wx-hour-overcast\",\"#w-rain\"],\"todayIndex\":0,\"title\":\"未来 7 天\"}"
+      "detail": "{\"height\":696,\"rowCount\":7,\"tags\":[\"今天\",\"明天\",\"周三\",\"周四\",\"周五\",\"周六\",\"周日\"],\"dates\":[\"12月28日\",\"12月29日\",\"12月30日\",\"12月31日\",\"1月1日\",\"1月2日\",\"1月3日\"],\"descs\":[\"基本晴\",\"阴\",\"阴\",\"雾\",\"阴\",\"小毛毛雨\",\"阴\"],\"rains\":[\"降水 0%\",\"降水 2%\",\"降水 2%\",\"降水 0%\",\"降水 27%\",\"降水 29%\",\"降水 29%\"],\"mins\":[\"12°\",\"16°\",\"16°\",\"17°\",\"18°\",\"19°\",\"18°\"],\"maxs\":[\"19°\",\"20°\",\"26°\",\"25°\",\"22°\",\"21°\",\"20°\"],\"icons\":[\"#wx-hour-partly\",\"#wx-hour-overcast\",\"#wx-hour-overcast\",\"#wx-hour-fog\",\"#wx-hour-overcast\",\"#w-rain\",\"#wx-hour-overcast\"],\"todayIndex\":0,\"title\":\"未来 7 天\"}"
     },
     {
       "name": "「趋势」页：逐小时温度 / 每日高低温 / 降水概率三张图，全部由真实数据绘制",
@@ -234,12 +214,12 @@
     {
       "name": "「空气」页：AQI + 等级 + 首要污染物 + 六项污染物浓度（缺失时显示「暂无数据」/「—」）",
       "ok": true,
-      "detail": "{\"state\":\"available\",\"aqi\":\"42\",\"pill\":\"优\",\"primary\":\"无\",\"pollutants\":[\"PM2.5=30\",\"PM10=35\",\"O₃=94\",\"NO₂=7\",\"SO₂=4\",\"CO=336\"]}"
+      "detail": "{\"state\":\"available\",\"aqi\":\"37\",\"pill\":\"优\",\"primary\":\"无\",\"pollutants\":[\"PM2.5=26\",\"PM10=32\",\"O₃=103\",\"NO₂=4\",\"SO₂=7\",\"CO=260\"]}"
     },
     {
       "name": "「设置」页：仅当前可用设置项（更新间隔 / 浮窗提醒）+ 当前信息；默认值正确回显",
       "ok": true,
-      "detail": "{\"height\":696,\"buttons\":[{\"setting\":\"refresh\",\"value\":\"10\",\"active\":true},{\"setting\":\"refresh\",\"value\":\"30\",\"active\":false},{\"setting\":\"refresh\",\"value\":\"60\",\"active\":false},{\"setting\":\"reminders\",\"value\":\"on\",\"active\":true},{\"setting\":\"reminders\",\"value\":\"off\",\"active\":false}],\"location\":\"海口美兰区\",\"updated\":\"12月27日 23:02\",\"state\":\"实时数据\",\"note\":\"设置修改后立即生效，并保存在插件本地存储中，重新打开后自动回显。\"}"
+      "detail": "{\"height\":696,\"buttons\":[{\"setting\":\"refresh\",\"value\":\"10\",\"active\":true},{\"setting\":\"refresh\",\"value\":\"30\",\"active\":false},{\"setting\":\"refresh\",\"value\":\"60\",\"active\":false},{\"setting\":\"reminders\",\"value\":\"on\",\"active\":true},{\"setting\":\"reminders\",\"value\":\"off\",\"active\":false}],\"location\":\"海口美兰区\",\"updated\":\"12月28日 12:32\",\"state\":\"实时数据\",\"note\":\"设置修改后立即生效，并保存在插件本地存储中，重新打开后自动回显。\"}"
     },
     {
       "name": "分页切换后布局稳定（面板/画布尺寸一致、画布无滚动、每页内容高度同为 696）",
@@ -254,7 +234,52 @@
     {
       "name": "设置页「浮窗天气提醒」关闭：立即写入 anno.storage，浮窗立即只剩天气主体",
       "ok": true,
-      "detail": "{\"settings\":{\"refreshMinutes\":30,\"widgetReminders\":false},\"ariaBefore\":\"天气：晴，13°C，今天较冷。点击查看天气详情\",\"ariaAfter\":\"天气：晴，13°C。点击查看天气详情\"}"
+      "detail": "{\"settings\":{\"refreshMinutes\":30,\"widgetReminders\":false},\"ariaBefore\":\"天气：晴，19°C。点击查看天气详情\",\"ariaAfter\":\"天气：晴，19°C。点击查看天气详情\"}"
+    },
+    {
+      "name": "缩小窗口高度后：页面主体 .awu-scroll 是唯一纵向滚动容器（min-height:0 / overflow-y:auto），宿主内容槽不滚动（无双滚动条）",
+      "ok": true,
+      "detail": "{\"viewport\":[768,541],\"panel\":{\"x\":16,\"y\":16,\"w\":736,\"h\":509},\"content\":{\"scrollH\":456,\"clientH\":456,\"scrollW\":736,\"clientW\":736,\"scrollTop\":0},\"ui\":{\"w\":749,\"h\":451},\"scroll\":{\"sh\":714,\"ch\":311,\"sw\":749,\"cw\":742,\"top\":0,\"oy\":\"auto\",\"ox\":\"hidden\",\"minH\":\"0px\",\"x\":34,\"y\":166,\"w\":749,\"h\":311,\"innerW\":749},\"topbar\":{\"x\":53,\"y\":108,\"w\":712,\"h\":55,\"inside\":true,\"offsetTop\":18},\"footer\":{\"x\":34,\"y\":493,\"w\":749,\"h\":49,\"inside\":true,\"offsetTop\":402},\"scrollables\":[{\"cls\":\"awu-scroll\",\"scrollH\":714,\"clientH\":311}],\"title\":\"天气 · 今日\"}"
+    },
+    {
+      "name": "缩小窗口后导航与底部信息条仍完整可见（面板不随内容拉长）",
+      "ok": true,
+      "detail": "{\"topbar\":{\"x\":53,\"y\":108,\"w\":712,\"h\":55,\"inside\":true,\"offsetTop\":18},\"footer\":{\"x\":34,\"y\":493,\"w\":749,\"h\":49,\"inside\":true,\"offsetTop\":402},\"panel\":{\"x\":16,\"y\":16,\"w\":736,\"h\":509}}"
+    },
+    {
+      "name": "鼠标滚轮可以向下滚动到最底部（滚轮事件未被上层容器阻止）",
+      "ok": true,
+      "detail": "{\"mid\":278.52996826171875,\"bottom\":402.9400329589844,\"max\":403,\"wheelEvents\":{\"count\":2,\"prevented\":0}}"
+    },
+    {
+      "name": "滚动时面板 / 导航 / 底部信息条位置不变（仅页面主体滚动，无布局跳动）",
+      "ok": true,
+      "detail": "{\"panel\":{\"x\":16,\"y\":16,\"w\":736,\"h\":509},\"topbar\":{\"x\":53,\"y\":108,\"w\":712,\"h\":55,\"inside\":true,\"offsetTop\":18},\"footer\":{\"x\":34,\"y\":493,\"w\":749,\"h\":49,\"inside\":true,\"offsetTop\":402}}"
+    },
+    {
+      "name": "鼠标滚轮可以滚回顶部（scrollTop 归 0）",
+      "ok": true,
+      "detail": "{\"top\":0}"
+    },
+    {
+      "name": "触控板小步滚动（deltaY=40）也能滚动页面主体",
+      "ok": true,
+      "detail": "{\"top\":37.1373291015625}"
+    },
+    {
+      "name": "触摸滑动（touchMove）同样可以滚动页面主体",
+      "ok": true,
+      "detail": "{\"top\":241.39263916015625,\"max\":403}"
+    },
+    {
+      "name": "五个分页（今日/未来/趋势/空气/设置）均可独立滚动到底部，切换分页后滚动位置默认回到顶部",
+      "ok": true,
+      "detail": "[{\"key\":\"today\",\"title\":\"天气 · 今日\",\"topAfterSwitch\":0,\"sh\":714,\"ch\":311,\"bottom\":402.9400329589844,\"max\":403,\"scrollables\":1},{\"key\":\"future\",\"title\":\"天气 · 未来\",\"topAfterSwitch\":0,\"sh\":714,\"ch\":311,\"bottom\":402.9400329589844,\"max\":403,\"scrollables\":1},{\"key\":\"trend\",\"title\":\"天气 · 趋势\",\"topAfterSwitch\":0,\"sh\":714,\"ch\":311,\"bottom\":402.9400329589844,\"max\":403,\"scrollables\":1},{\"key\":\"air\",\"title\":\"天气 · 空气\",\"topAfterSwitch\":0,\"sh\":714,\"ch\":311,\"bottom\":402.9400329589844,\"max\":403,\"scrollables\":1},{\"key\":\"setting\",\"title\":\"天气 · 设置\",\"topAfterSwitch\":0,\"sh\":714,\"ch\":311,\"bottom\":402.9400329589844,\"max\":403,\"scrollables\":1}]"
+    },
+    {
+      "name": "恢复窗口高度后：内容不溢出时内部滚动容器不出现滚动条，面板尺寸恢复原值",
+      "ok": true,
+      "detail": "{\"viewport\":[768,942],\"panel\":{\"x\":16,\"y\":16,\"w\":736,\"h\":910},\"expectedPanelH\":910,\"scroll\":{\"sh\":714,\"ch\":714,\"sw\":749,\"cw\":749,\"top\":0,\"oy\":\"auto\",\"ox\":\"hidden\",\"minH\":\"0px\",\"x\":34,\"y\":166,\"w\":749,\"h\":714,\"innerW\":749},\"scrollables\":[]}"
     },
     {
       "name": "点击宿主关闭按钮可关闭详情 Modal",
@@ -279,7 +304,7 @@
     {
       "name": "公告页 reload 后正确重挂浮窗（旧引用清理 + 新会话）",
       "ok": true,
-      "detail": "晴13°C晴13°C"
+      "detail": "晴19°C晴19°C"
     },
     {
       "name": "reload 后旧 Modal 外壳不残留（宿主随文档销毁，插件不重建脏状态）",
@@ -289,7 +314,7 @@
     {
       "name": "reload 后再次点击浮窗，Modal 内容在新会话重建（含样式注入）",
       "ok": true,
-      "detail": "{\"temp\":\"13\",\"hasStyle\":true}"
+      "detail": "{\"temp\":\"19\",\"hasStyle\":true}"
     },
     {
       "name": "退出时插件完成卸载清理（plugin.destroy / 已卸载日志）",

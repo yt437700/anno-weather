@@ -517,6 +517,43 @@ async function cdpSetViewport(width, height) {
   });
 }
 
+/** 真实鼠标滚轮（正 deltaY = 向下滚） */
+async function cdpWheel(x, y, deltaY) {
+  await withCdp(async (send) => {
+    await send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x,
+      y,
+      deltaX: 0,
+      deltaY,
+    });
+  });
+}
+
+/**
+ * 真实触屏滑动（手指从 y 滑动到 y + distanceY；distanceY 为负 = 手指上滑 = 内容向下滚）。
+ * 需要临时开启触摸模拟，结束后恢复，避免影响后续鼠标断言。
+ */
+async function cdpTouchScroll(x, y, distanceY) {
+  await withCdp(async (send) => {
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    const steps = 8;
+    for (let i = 1; i <= steps; i += 1) {
+      await send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: y + (distanceY * i) / steps }],
+      });
+      await sleep(25);
+    }
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  });
+}
+
 async function main() {
   if (!fs.existsSync(SDK_MAIN_JS)) fatal(2, "找不到 SDK 运行时：" + SDK_MAIN_JS);
   if (!fs.existsSync(ELECTRON_BIN)) fatal(2, "找不到 Electron 可执行文件：" + ELECTRON_BIN);
@@ -1944,6 +1981,260 @@ async function main() {
     // 切回今日（后续关闭 / 重开 / reload 验证沿用原流程）
     await switchTab(0, "today");
 
+    // -----------------------------------------------------------------------
+    // 详情 Modal 滚动验证（补充 Bug：天气详情视图上下滚动失效）
+    //   1. 缩小窗口高度 → 页面主体是唯一的纵向滚动容器；
+    //   2. 滚轮 / 触摸滑动都能滚到底并回到顶部；滚轮事件未被上层阻止；
+    //   3. 导航（.topbar）与底部信息条保持可见，面板尺寸不变（不随内容拉长）；
+    //   4. 五个分页都能独立滚动，切换分页时滚动位置回到顶部；
+    //   5. 宿主内容槽不滚动 → 无双滚动条；画布不被滚动条挤压。
+    // -----------------------------------------------------------------------
+    const scrollDpr = viewport.dpr || 1;
+    await cdpSetViewport(Math.round(768 * scrollDpr), Math.round(541 * scrollDpr));
+    await sleep(600);
+
+    const readScrollState = () =>
+      cdpEval(`(() => {
+        const overlay = document.querySelector('[data-anno-modal][data-anno-plugin="anno-weather"]');
+        const content = ${modalContentExpr};
+        const panel = overlay.querySelector('[data-anno-modal-panel]');
+        const topbar = content.querySelector('.topbar');
+        const footer = content.querySelector('.footer');
+        const scroll = content.querySelector('.awu-scroll');
+        const inner = content.querySelector('.awu-scroll__inner');
+        const ui = content.querySelector('.weather-ui');
+        if (!panel || !content || !scroll || !topbar || !footer || !ui) return null;
+        const pr = panel.getBoundingClientRect();
+        const tr = topbar.getBoundingClientRect();
+        const fr = footer.getBoundingClientRect();
+        const sr = scroll.getBoundingClientRect();
+        const ir = inner ? inner.getBoundingClientRect() : null;
+        // #anno-weather-ui-host 在小窗口下有 CSS zoom，getBoundingClientRect 与视觉坐标不一致；
+        // 是否仍在画布内改用布局坐标（offsetTop 链 + clientHeight，同一坐标系）。
+        const insideUi = (el) => {
+          let top = 0;
+          let node = el;
+          while (node && node !== ui) {
+            top += node.offsetTop;
+            node = node.offsetParent;
+          }
+          return node === ui && top >= -1 && top + el.offsetHeight <= ui.clientHeight + 1;
+        };
+        const scrollables = Array.from(content.querySelectorAll('*')).filter((el) => {
+          const cs = getComputedStyle(el);
+          return (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+        }).map((el) => ({ cls: String(el.className).slice(0, 40), scrollH: el.scrollHeight, clientH: el.clientHeight }));
+        return {
+          viewport: [innerWidth, innerHeight],
+          panel: { x: Math.round(pr.x), y: Math.round(pr.y), w: Math.round(pr.width), h: Math.round(pr.height) },
+          content: {
+            scrollH: content.scrollHeight, clientH: content.clientHeight,
+            scrollW: content.scrollWidth, clientW: content.clientWidth,
+            scrollTop: content.scrollTop,
+          },
+          ui: { w: Math.round(ui.getBoundingClientRect().width), h: Math.round(ui.getBoundingClientRect().height) },
+          scroll: {
+            sh: scroll.scrollHeight, ch: scroll.clientHeight,
+            sw: scroll.scrollWidth, cw: scroll.clientWidth,
+            top: scroll.scrollTop, oy: getComputedStyle(scroll).overflowY, ox: getComputedStyle(scroll).overflowX,
+            minH: getComputedStyle(scroll).minHeight,
+            x: Math.round(sr.x), y: Math.round(sr.y), w: Math.round(sr.width), h: Math.round(sr.height),
+            innerW: ir ? Math.round(ir.width) : null,
+          },
+          topbar: { x: Math.round(tr.x), y: Math.round(tr.y), w: Math.round(tr.width), h: Math.round(tr.height), inside: insideUi(topbar), offsetTop: topbar.offsetTop },
+          footer: { x: Math.round(fr.x), y: Math.round(fr.y), w: Math.round(fr.width), h: Math.round(fr.height), inside: insideUi(footer), offsetTop: footer.offsetTop },
+          scrollables,
+          title: overlay.querySelector('[data-anno-modal-title]').textContent,
+        };
+      })()`);
+
+    const scrollCenter = () =>
+      cdpEval(`(() => {
+        const s = ${modalContentExpr}.querySelector('.awu-scroll');
+        const r = s.getBoundingClientRect();
+        return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height * 0.6) };
+      })()`);
+
+    const shrunkTop = await readScrollState();
+    record(
+      "缩小窗口高度后：页面主体 .awu-scroll 是唯一纵向滚动容器（min-height:0 / overflow-y:auto），宿主内容槽不滚动（无双滚动条）",
+      !!shrunkTop &&
+        shrunkTop.scroll.oy === "auto" &&
+        shrunkTop.scroll.ox === "hidden" &&
+        shrunkTop.scroll.minH === "0px" &&
+        shrunkTop.scroll.sh > shrunkTop.scroll.ch + 100 &&
+        shrunkTop.scroll.top === 0 &&
+        shrunkTop.content.scrollH <= shrunkTop.content.clientH + 1 &&
+        shrunkTop.scrollables.length === 1 &&
+        shrunkTop.scrollables[0].cls.includes("awu-scroll") &&
+        shrunkTop.scroll.innerW === 749 &&
+        shrunkTop.scroll.cw >= 740 &&
+        shrunkTop.panel.h <= shrunkTop.viewport[1] - 30 &&
+        shrunkTop.ui.h <= shrunkTop.viewport[1],
+      JSON.stringify(shrunkTop),
+    );
+    record(
+      "缩小窗口后导航与底部信息条仍完整可见（面板不随内容拉长）",
+      !!shrunkTop &&
+        shrunkTop.topbar.inside === true &&
+        shrunkTop.footer.inside === true &&
+        shrunkTop.topbar.h === 55 &&
+        shrunkTop.footer.h === 49,
+      JSON.stringify({ topbar: shrunkTop.topbar, footer: shrunkTop.footer, panel: shrunkTop.panel }),
+    );
+
+    const panelBeforeScroll = shrunkTop.panel;
+    const scrollPt = await scrollCenter();
+    // 记录滚轮事件是否被上层容器阻止（window 冒泡阶段读取 defaultPrevented）
+    await cdpEval(`(() => {
+      window.__awuWheel = { count: 0, prevented: 0 };
+      window.addEventListener('wheel', (e) => {
+        window.__awuWheel.count += 1;
+        if (e.defaultPrevented) window.__awuWheel.prevented += 1;
+      }, { passive: true });
+      return true;
+    })()`);
+    await cdpWheel(scrollPt.x, scrollPt.y, 300);
+    await sleep(350);
+    const wheelMid = await readScrollState();
+    await cdpWheel(scrollPt.x, scrollPt.y, 4000);
+    await sleep(350);
+    const wheelBottom = await readScrollState();
+    const wheelEvents = await cdpEval(`window.__awuWheel || { count: 0, prevented: 0 }`);
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "23-modal-scroll-bottom.png"));
+    record(
+      "鼠标滚轮可以向下滚动到最底部（滚轮事件未被上层容器阻止）",
+      !!wheelMid &&
+        !!wheelBottom &&
+        wheelMid.scroll.top > 50 &&
+        Math.abs(wheelBottom.scroll.top - (wheelBottom.scroll.sh - wheelBottom.scroll.ch)) <= 2 &&
+        wheelEvents.count > 0 &&
+        wheelEvents.prevented === 0,
+      JSON.stringify({
+        mid: wheelMid ? wheelMid.scroll.top : null,
+        bottom: wheelBottom ? wheelBottom.scroll.top : null,
+        max: wheelBottom ? wheelBottom.scroll.sh - wheelBottom.scroll.ch : null,
+        wheelEvents,
+      }),
+    );
+    record(
+      "滚动时面板 / 导航 / 底部信息条位置不变（仅页面主体滚动，无布局跳动）",
+      !!wheelBottom &&
+        JSON.stringify(wheelBottom.panel) === JSON.stringify(panelBeforeScroll) &&
+        JSON.stringify(wheelBottom.topbar) === JSON.stringify(shrunkTop.topbar) &&
+        JSON.stringify(wheelBottom.footer) === JSON.stringify(shrunkTop.footer) &&
+        wheelBottom.scroll.h === shrunkTop.scroll.h,
+      JSON.stringify({ panel: wheelBottom.panel, topbar: wheelBottom.topbar, footer: wheelBottom.footer }),
+    );
+    await cdpWheel(scrollPt.x, scrollPt.y, -4000);
+    await sleep(350);
+    const wheelTop = await readScrollState();
+    await captureModalPanel(path.join(SCREENSHOT_DIR, "24-modal-scroll-top.png"));
+    record(
+      "鼠标滚轮可以滚回顶部（scrollTop 归 0）",
+      !!wheelTop && wheelTop.scroll.top === 0,
+      JSON.stringify({ top: wheelTop ? wheelTop.scroll.top : null }),
+    );
+    // 触控板：小步长（deltaY=40）也能滚动
+    await cdpWheel(scrollPt.x, scrollPt.y, 40);
+    await sleep(300);
+    const trackpadState = await readScrollState();
+    record(
+      "触控板小步滚动（deltaY=40）也能滚动页面主体",
+      !!trackpadState && trackpadState.scroll.top > 0,
+      JSON.stringify({ top: trackpadState ? trackpadState.scroll.top : null }),
+    );
+    await cdpWheel(scrollPt.x, scrollPt.y, -4000);
+    await sleep(300);
+
+    // 触摸滑动（手指上滑 = 内容向下滚动）
+    await cdpTouchScroll(scrollPt.x, scrollPt.y, -240);
+    await sleep(450);
+    const touchState = await readScrollState();
+    record(
+      "触摸滑动（touchMove）同样可以滚动页面主体",
+      !!touchState && touchState.scroll.top > 50,
+      JSON.stringify({
+        top: touchState ? touchState.scroll.top : null,
+        max: touchState ? touchState.scroll.sh - touchState.scroll.ch : null,
+      }),
+    );
+    // 触摸验证后回到顶部，保证后续"切换分页默认从顶部开始"的起点断言干净
+    await cdpWheel(scrollPt.x, scrollPt.y, -4000);
+    await sleep(300);
+
+    // 五个分页：每页都能滚动，切换分页时滚动位置默认回到顶部
+    const pageKeys = ["today", "future", "trend", "air", "setting"];
+    const pageScrollInfo = [];
+    for (let i = 0; i < pageKeys.length; i += 1) {
+      if (i > 0) {
+        // 切换前把上一页滚到底，验证切换后滚动位置归零
+        await cdpWheel(scrollPt.x, scrollPt.y, 4000);
+        await sleep(250);
+        await switchTab(i, pageKeys[i]);
+        await sleep(250);
+      }
+      const atTop = await readScrollState();
+      await cdpWheel(scrollPt.x, scrollPt.y, 4000);
+      await sleep(300);
+      const atBottom = await readScrollState();
+      pageScrollInfo.push({
+        key: pageKeys[i],
+        title: atTop ? atTop.title : null,
+        topAfterSwitch: atTop ? atTop.scroll.top : null,
+        sh: atTop ? atTop.scroll.sh : null,
+        ch: atTop ? atTop.scroll.ch : null,
+        bottom: atBottom ? atBottom.scroll.top : null,
+        max: atBottom ? atBottom.scroll.sh - atBottom.scroll.ch : null,
+        scrollables: atBottom ? atBottom.scrollables.length : null,
+      });
+      if (pageKeys[i] === "future") {
+        await captureModalPanel(path.join(SCREENSHOT_DIR, "25-modal-scroll-future.png"));
+      }
+      if (pageKeys[i] === "air") {
+        await captureModalPanel(path.join(SCREENSHOT_DIR, "26-modal-scroll-air.png"));
+      }
+    }
+    record(
+      "五个分页（今日/未来/趋势/空气/设置）均可独立滚动到底部，切换分页后滚动位置默认回到顶部",
+      pageScrollInfo.length === 5 &&
+        pageScrollInfo.every(
+          (p) =>
+            p.topAfterSwitch === 0 &&
+            p.title !== null &&
+            p.sh > p.ch + 100 &&
+            Math.abs(p.bottom - p.max) <= 2 &&
+            p.scrollables === 1,
+        ),
+      JSON.stringify(pageScrollInfo),
+    );
+    // 切回今日，恢复视口（后续关闭 / 重开 / reload 验证沿用原流程）
+    await switchTab(0, "today");
+    await cdpSetViewport(
+      Math.round(viewport.w * scrollDpr),
+      Math.round(viewport.h * scrollDpr),
+    );
+    await sleep(450);
+    const restoredScroll = await readScrollState();
+    record(
+      "恢复窗口高度后：内容不溢出时内部滚动容器不出现滚动条，面板尺寸恢复原值",
+      !!restoredScroll &&
+        restoredScroll.scroll.sh <= restoredScroll.scroll.ch + 1 &&
+        restoredScroll.scroll.top === 0 &&
+        restoredScroll.content.scrollH <= restoredScroll.content.clientH + 1 &&
+        restoredScroll.scrollables.length === 0 &&
+        Math.abs(restoredScroll.viewport[1] - viewport.h) <= 2 &&
+        Math.abs(restoredScroll.panel.h - metricsToday.panelH) <= 1 &&
+        restoredScroll.ui.h === metricsToday.uiH,
+      JSON.stringify({
+        viewport: restoredScroll ? restoredScroll.viewport : null,
+        panel: restoredScroll ? restoredScroll.panel : null,
+        expectedPanelH: metricsToday.panelH,
+        scroll: restoredScroll ? restoredScroll.scroll : null,
+        scrollables: restoredScroll ? restoredScroll.scrollables : null,
+      }),
+    );
+
     // 关闭 Modal：真实点击宿主外壳的关闭按钮
     const closeInfo = await cdpEval(`(() => {
       const btn = document.querySelector('[data-anno-modal][data-anno-plugin="anno-weather"] [data-anno-modal-close]');
@@ -2149,13 +2440,14 @@ async function main() {
     log("已保存无数据 / 部分数据夹具截图：19–22-modal-*.png");
 
     // 页面 reload：旧文档句柄失效 → 插件应在新的就绪周期重新挂载浮窗
-    await cdpEval(`location.reload(); true`);
+    // 在旧文档上打标记：reload 提交后新文档里该标记消失，用来判断确实进入了新文档
+    // （只等 1.5s 再查浮窗数量可能仍在旧文档上，导致「旧外壳残留」假失败）。
+    await cdpEval(`(() => { window.__awuOldDoc = true; location.reload(); return true; })()`);
     log("已触发页面 reload，等待插件重新挂载浮窗（新 session）");
-    // 先等旧 DOM 消失（reload 后文档替换），再等新浮窗出现
-    await sleep(1500);
     const remounted = await waitUntil(
       () =>
         cdpEval(`(() => {
+          if (window.__awuOldDoc === true) return null;
           const els = document.querySelectorAll('#anno-weather-widget');
           if (els.length !== 1) return null;
           const text = els[0].textContent || '';
@@ -2163,7 +2455,7 @@ async function main() {
           return { count: els.length, text };
         })()`),
       120000,
-      "reload 后重新挂载浮窗",
+      "reload 后重新挂载浮窗（新文档）",
     );
     record("公告页 reload 后正确重挂浮窗（旧引用清理 + 新会话）", !!remounted, remounted.text);
     const modalAfterReload = await cdpEval(

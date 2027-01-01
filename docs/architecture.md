@@ -186,11 +186,13 @@ destroy()
 
 - 负责人交付的 `ui/` 只包含「今日」页；其余四页是插件侧**补充**的 DOM 与样式，
   全部放在 `src/ui/pages.ts`（`.awu-*` 前缀 + `.anno-weather-ui` 作用域），不改 `ui/` 源文件。
-- 分页插入位置：`expandOwnerHtml()` 在负责人 HTML 的 `.footer-cap` 之前插入四个
-  `<section class="awu-page" data-page="…">`（同属 `.weather-ui` 的纵向 flex 流）。
+- 分页插入位置：`expandOwnerHtml()` 在负责人 HTML 的 `.footer-cap` 之前、页面主体滚动容器
+  `.awu-scroll__inner` 内插入四个 `<section class="awu-page" data-page="…">`（与今日页四个
+  section 同属一个纵向 flex 流）。
 - 切换：`.tab` 按钮 click → `tab--active` / `aria-current` + 今日页四个 section 加 `.awu-hidden`
   + 对应 `.awu-page--visible`；两者总高相同（18px 上边距 + 696px = 714px），**只切 display**，
-  不重建 DOM、面板尺寸不变（布局不跳动）。同时把宿主 Modal 标题同步为 `天气 · 今日/未来/趋势/空气/设置`。
+  不重建页面内容、面板尺寸不变（布局不跳动）。同时把宿主 Modal 标题同步为 `天气 · 今日/未来/趋势/空气/设置`，
+  并把页面主体滚动位置复位到顶部（见 §7.2）。
 - 导航文案：`tab--air` 的 span 运行时改为「空气」（只改文字，不改负责人 HTML）；五个标签宽度
   由补充 CSS 统一为 141px（原「空气质量」四字标签 176px 的回填）。
 - 内容：
@@ -202,6 +204,41 @@ destroy()
   - 设置：天气更新间隔（10/30/60 分钟）、浮窗天气提醒（开/关）+ 当前位置/来源/更新时间/数据状态。
 - 视觉沿用「今日」页：同一套配色（#fdfefe 卡片 / #eaeefa 边框 / #eef3fd 渐变块 / #142343 标题）、
   圆角（14 / 11）、阴影、字号字重与图标体系（Bootstrap Icons 字体 + 扩展 SVG 符号）。
+
+### 7.2 详情 Modal 滚动布局（补充 Bug：上下滚动失效）
+
+**根因（不是 `position: fixed` 本身）**：宿主 Modal 外壳的面板是固定 `height: 940px` +
+`max-height: calc(100vh - 32px)` + `overflow: hidden`，内容槽 `[data-anno-modal-content]` 是
+`flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px`。插件注入的
+`#anno-weather-ui-host` / `.anno-weather-ui` 没有高度约束（`height: auto`），`.weather-ui` 是
+固定 749px 宽、按内容自然高度（854px）的 `overflow: hidden` 画布——**高度链断在这一层**：
+
+1. 窗口变矮时是**宿主内容槽**在滚动：`.topbar` 导航与底部信息条跟着内容一起滚出可视区；
+2. `.weather-ui` 自身 `overflow: hidden`，画布内没有滚动容器，任何超过 854px 的内容都被裁掉、
+   没有滚动出口（`.awu-page` 仍是固定 696px 高的 flex 盒子）；
+3. 切换分页时滚动位置不复位（停在上一页的半截位置）。
+
+**修复（不改负责人 `ui/`，不改宿主外壳）**：
+
+- `src/ui/pages.ts` `expandOwnerHtml()`：在负责人 HTML 的 `</header>` 之后、`.footer-cap`
+  之前包一层 `<div class="awu-scroll"><div class="awu-scroll__inner">…</div></div>`；
+  导航 `.topbar` 与底部信息条留在滚动区之外。
+- `src/ui/modal.ts` `MODAL_SCROLL_CSS`：补全高度链
+  `内容槽 → #anno-weather-ui-host(height:100%) → .anno-weather-ui(100%) → .weather-ui(max-height:100%,
+  min-height:0, flex: 0 1 auto)`；`.awu-scroll` 是唯一纵向滚动容器
+  （`flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+  touch-action:pan-y`）；`.awu-scroll__inner` 固定 749px 宽（8px 滚动条只占右侧 18px 外边距，
+  不挤压画布、不出现横向滚动条）；用 CSS `order` 固定「导航 → 主体 → 底部」视觉顺序。
+  内容不溢出时 `scrollHeight === clientHeight`，不出现滚动条；宿主内容槽不滚动 → 无双滚动条。
+- `src/ui/modal.ts` `selectPage()`：切换分页时调用 `resetScroll()`——新建一个 `.awu-scroll`
+  容器把同一内容包裹层搬进去（新容器 `scrollTop` 恒为 0；SDK v1 没有 scrollTop 读写接口，
+  「摘除再挂回」依赖浏览器是否恰好在两次 IPC 之间完成布局，实测有竞态），再移除旧容器；
+  页面节点 / 句柄 / 事件订阅全部保留，不重建内容 DOM。
+- 验证：`scripts/devkit-e2e.js` 缩小视口到 768×541 后断言——唯一滚动容器是 `.awu-scroll`、
+  宿主内容槽 `scrollHeight === clientHeight`（无双滚动条）、滚轮 / 触控板（deltaY=40）/ 触摸
+  （touchMove）都能滚到底并回到顶部、滚轮事件 `defaultPrevented === false`（未被上层阻止）、
+  导航与底部信息条保持可见且面板尺寸不变、五个分页切换后滚动位置归零；
+  截图 `23–26-modal-scroll-*.png`。
 
 ## 8. 扩展点（后续协作者）
 
