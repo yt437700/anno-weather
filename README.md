@@ -117,6 +117,7 @@ npm run test:build-guard   # 编译失败时不会留下旧产物
 npm run verify:devkit      # 先构建 → 真实 Electron（DevKit 目录 + SDK 当前运行时）验证 + 截图
 ```
 
+** 考虑到安全和历史问题，此仓库不含运行程序，需要另外下载 **
 
 
 AI开发约束与部署方式见 [`AGENTS.md`](./AGENTS.md)。
