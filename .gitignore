@@ -18,6 +18,7 @@ workspace/plugins/*
 
 # 由 ui/ 生成的 TypeScript 中间模块（npm run build 重新生成）
 **/src/ui/generated.ts
+**/src/ui/campus-sunny.generated.ts
 
 # DevKit 运行数据（data/ 可整体删除重建；保留说明文件）
 data/*

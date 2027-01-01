@@ -33,7 +33,7 @@ import type {
   AnnoModalContainer,
 } from "@anno/plugin-sdk";
 import { WEATHER_UI_CSS, WEATHER_UI_HTML } from "./generated";
-import { EXTRA_SYMBOLS_HTML, alertSymbol, heroSymbol, hourSymbol } from "./icons";
+import { EXTRA_SYMBOLS_HTML, alertSymbol, hourSymbol } from "./icons";
 import {
   PAGES_CSS,
   PAGE_NAMES,
@@ -45,20 +45,22 @@ import {
   type SettingButtonSpec,
 } from "./pages";
 import { escapeHtml, type HourView, type WeatherView } from "./view";
-import { SCENE_CSS, withCampusScene } from "./scene";
+import { SCENE_CSS } from "./scene";
+import { FIRST_SCREEN_CSS, withFirstScreen } from "./firstscreen";
 import { FACTS_CSS, withTodayFacts } from "./facts";
 import type { WeatherSettings } from "../weather/settings";
 
 /** Modal 外壳（宿主渲染标题栏与关闭按钮）默认标题：取自负责人 HTML 的 <title> */
 export const MODAL_TITLE = "天气 · 今日";
 /**
- * Modal 外壳尺寸：内容画布 749×854（负责人当前 CSS 的实际排版高度）
- * + 宿主内容区上下/左右 16px padding + 宿主标题栏 53px。
+ * Modal 外壳尺寸：今日页首屏 v2 高 894px（标签栏 76 + 情景 12+480 + 主卡 12+250 + 底边玻璃条 12+52）
+ * + 宿主内容区上下/左右 16px padding + 宿主标题栏 53px = 979，取 984 留 5px 余量，
+ * 使首屏「情景 + 大字报 + 主卡 + 底边玻璃条」不滚动即可完整收口；下滑区由宿主内容区 overflow:auto 滚动。
  * 宿主会用 max-width/max-height: calc(100vw/vh - 32px) 夹紧；小窗口下画布由 CSS zoom 缩放
- * （见 scripts/build-ui-assets.js 追加的 @media 规则），因此这里取「刚好装下未缩放画布」的值。
+ * （见 scripts/build-ui-assets.js 追加的 @media 规则），因此这里取「刚好装下未缩放首屏」的值。
  */
 export const MODAL_WIDTH = 781;
-export const MODAL_HEIGHT = 940;
+export const MODAL_HEIGHT = 984;
 
 const HOUR_COUNT = 6;
 /** 折线图 6 个点的横坐标（与负责人 HTML 的 svg 坐标一致） */
@@ -79,18 +81,28 @@ interface ModalRefs {
   activePage: number;
   /** 当前设置（设置页按钮改动后与 main 保持一致） */
   currentSettings: WeatherSettings | null;
-  /** 校园情景根节点（data-wx / data-night 切换天气与昼夜） */
+  /** 校园情景根节点（data-wx / data-night / data-sun 切换天气、昼夜与太阳位置） */
   scene: AnnoElement | null;
+  /** 情景里的太阳（位置由 view.scene.sun 的百分比坐标写入 left / top） */
+  sunEl: AnnoElement | null;
   factHumidity: AnnoElement | null;
   factUv: AnnoElement | null;
   factUvSub: AnnoElement | null;
   factSun: AnnoElement | null;
   factCloud: AnnoElement | null;
-  heroArtUse: AnnoElement | null;
-  heroTemp: AnnoElement | null;
-  heroPill: AnnoElement | null;
-  heroMeta: AnnoElement | null;
-  heroSummary: AnnoElement | null;
+  headlinePill: AnnoElement | null;
+  headlineTemp: AnnoElement | null;
+  headlineRange: AnnoElement | null;
+  mainProb: AnnoElement | null;
+  mainSum: AnnoElement | null;
+  mainFeels: AnnoElement | null;
+  mainFeelsSub: AnnoElement | null;
+  mainWind: AnnoElement | null;
+  mainWindSub: AnnoElement | null;
+  mainAir: AnnoElement | null;
+  mainAirSub: AnnoElement | null;
+  mainHumidity: AnnoElement | null;
+  mainNote: AnnoElement | null;
   alertCount: AnnoElement | null;
   alertText: AnnoElement | null;
   alertUse: AnnoElement | null;
@@ -217,7 +229,15 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     sessionId: string | null,
   ): Promise<ModalRefs> {
     const todaySections: AnnoElement[] = [];
-    for (const selector of [".awc-scene", ".hero", ".alert", ".hourly", ".details", ".awu-facts"]) {
+    for (const selector of [
+      ".awc-scene",
+      ".hero",
+      ".awc-dock",
+      ".alert",
+      ".hourly",
+      ".details",
+      ".awu-facts",
+    ]) {
       const el = await container.querySelector(selector);
       if (el) todaySections.push(el);
     }
@@ -228,16 +248,25 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       activePage: 0,
       currentSettings: null,
       scene: await container.querySelector(".awc-scene"),
+      sunEl: await container.querySelector(".awc-sun"),
       factHumidity: await container.querySelector(".awu-fact__value--humidity"),
       factUv: await container.querySelector(".awu-fact__value--uv"),
       factUvSub: await container.querySelector(".awu-fact__sub--uv"),
       factSun: await container.querySelector(".awu-fact__value--sun"),
       factCloud: await container.querySelector(".awu-fact__value--cloud"),
-      heroArtUse: await container.querySelector(".hero__art use"),
-      heroTemp: await container.querySelector(".hero__temp"),
-      heroPill: await container.querySelector(".hero__pill"),
-      heroMeta: await container.querySelector(".hero__meta"),
-      heroSummary: await container.querySelector(".hero__summary"),
+      headlinePill: await container.querySelector(".awc-hero__pill"),
+      headlineTemp: await container.querySelector(".awc-hero__temp"),
+      headlineRange: await container.querySelector(".awc-hero__range"),
+      mainProb: await container.querySelector(".awc-main__big--prob"),
+      mainSum: await container.querySelector(".awc-main__sum--precip"),
+      mainFeels: await container.querySelector(".awc-main__v--feels"),
+      mainFeelsSub: await container.querySelector(".awc-main__s--feels"),
+      mainWind: await container.querySelector(".awc-main__v--wind"),
+      mainWindSub: await container.querySelector(".awc-main__s--wind"),
+      mainAir: await container.querySelector(".awc-main__v--air"),
+      mainAirSub: await container.querySelector(".awc-main__s--air"),
+      mainHumidity: await container.querySelector(".awc-main__v--humidity"),
+      mainNote: await container.querySelector(".awc-main__note--state"),
       alertCount: await container.querySelector(".alert__count"),
       alertText: await container.querySelector(".alert__text"),
       alertUse: await container.querySelector(".alert__rain use"),
@@ -368,12 +397,16 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     await container.clear();
 
     const styleEl = await container.createElement("style");
-    await styleEl.setTextContent(WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS + FACTS_CSS);
+    await styleEl.setTextContent(
+      WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS + FACTS_CSS + FIRST_SCREEN_CSS,
+    );
     await container.appendChild(styleEl);
 
     const hostEl = await container.createElement("div");
     await hostEl.setAttribute("id", "anno-weather-ui-host");
-    await hostEl.setInnerHTML(withCampusScene(withTodayFacts(expandOwnerHtml(WEATHER_UI_HTML))) + EXTRA_SYMBOLS_SVG);
+    await hostEl.setInnerHTML(
+      withFirstScreen(withTodayFacts(expandOwnerHtml(WEATHER_UI_HTML))) + EXTRA_SYMBOLS_SVG,
+    );
     await container.appendChild(hostEl);
 
     const collected = await collectRefs(container, sessionId);
@@ -485,25 +518,51 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
   }
 
   async function applyData(r: ModalRefs, view: WeatherView): Promise<void> {
-    // ---- 主天气卡 ----
-    if (r.heroTemp) {
-      if (view.heroTempText === "—") {
-        await r.heroTemp.setTextContent("—");
+    // ---- 首屏大字报（叠在校园情景左上：天气现象胶囊 / 实时气温 / 最高最低）----
+    if (r.headlineTemp) {
+      if (view.headline.tempText === "—") {
+        await r.headlineTemp.setTextContent("—");
       } else {
-        await r.heroTemp.setInnerHTML(
-          `${escapeHtml(view.heroTempText)}<span class="degree" aria-hidden="true"></span>`,
+        await r.headlineTemp.setInnerHTML(
+          `${escapeHtml(view.headline.tempText)}<span class="deg" aria-hidden="true">°</span>`,
         );
       }
-      await r.heroTemp.setAttribute("aria-label", `当前气温 ${view.heroTempText} 度`);
+      await r.headlineTemp.setAttribute("aria-label", `当前气温 ${view.headline.tempText} 度`);
     }
-    if (r.heroPill) await r.heroPill.setTextContent(view.heroPill);
-    if (r.heroMeta) await r.heroMeta.setTextContent(view.heroMeta);
-    if (r.heroSummary) await r.heroSummary.setInnerHTML(view.heroSummaryHtml);
-    if (r.heroArtUse) await r.heroArtUse.setAttribute("href", heroSymbol(view.heroIcon).href);
+    if (r.headlinePill) await r.headlinePill.setTextContent(view.headline.pill);
+    if (r.headlineRange) await r.headlineRange.setTextContent(view.headline.rangeText);
+    // ---- 首屏主卡（降水 + 体感 / 风力 / 空气质量 / 湿度）----
+    if (r.mainProb) {
+      await r.mainProb.setTextContent(view.mainCard.precipProbText);
+      await r.mainProb.setAttribute(
+        "aria-label",
+        `未来 6 小时降水概率最高 ${view.mainCard.precipProbText}`,
+      );
+    }
+    if (r.mainSum) await r.mainSum.setTextContent(view.mainCard.precipSumText);
+    if (r.mainFeels) await r.mainFeels.setTextContent(view.mainCard.feelsText);
+    if (r.mainFeelsSub) await r.mainFeelsSub.setTextContent(view.mainCard.feelsSub);
+    if (r.mainWind) await r.mainWind.setTextContent(view.mainCard.windText);
+    if (r.mainWindSub) await r.mainWindSub.setTextContent(view.mainCard.windSub);
+    if (r.mainAir) await r.mainAir.setTextContent(view.mainCard.airText);
+    if (r.mainAirSub) await r.mainAirSub.setTextContent(view.mainCard.airSub);
+    if (r.mainHumidity) await r.mainHumidity.setTextContent(view.mainCard.humidityText);
+    if (r.mainNote) await r.mainNote.setTextContent(view.mainCard.note);
     // ---- 校园情景：只按天气档位与昼夜切换（不重建 DOM） ----
     if (r.scene) {
       await r.scene.setAttribute("data-wx", view.scene.weather);
       await r.scene.setAttribute("data-night", view.scene.night ? "1" : "0");
+      // 太阳位置来自真实太阳位置计算（小时角 → 横向，高度角 → 纵向）
+      const sun = view.scene.sun;
+      if (sun) {
+        await r.scene.setAttribute("data-sun", "1");
+        if (r.sunEl) {
+          await r.sunEl.setStyle("left", `${sun.xPct}%`);
+          await r.sunEl.setStyle("top", `${sun.yPct}%`);
+        }
+      } else {
+        await r.scene.setAttribute("data-sun", "0");
+      }
     }
 
     // ---- 今日客观指标（只填数值与档位） ----

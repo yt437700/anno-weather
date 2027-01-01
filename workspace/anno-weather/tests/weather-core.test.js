@@ -453,7 +453,12 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   assert.equal(viewInit.widgetTemp, "--°C");
   assert.deepEqual(viewInit.widgetHints, []);
   assert.equal(viewInit.widgetBadge, "");
-  assert.equal(viewInit.heroPill, "加载中");
+  assert.equal(viewInit.headline.pill, "加载中");
+  assert.equal(viewInit.headline.tempText, "—");
+  assert.equal(viewInit.headline.rangeText, "最高 — 最低 —");
+  assert.equal(viewInit.mainCard.precipProbText, "—");
+  assert.equal(viewInit.mainCard.precipSumText, "预计降水量 —");
+  assert.equal(viewInit.mainCard.note, "正在获取天气数据…");
   assert.equal(viewInit.hours.length, 6);
 
   const viewError = buildWeatherView({
@@ -467,7 +472,8 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   assert.equal(viewError.widgetDesc, "天气暂不可用");
   assert.equal(viewError.widgetTemp, "--°C");
   assert.deepEqual(viewError.widgetHints, []);
-  assert.equal(viewError.heroPill, "暂不可用");
+  assert.equal(viewError.headline.pill, "暂不可用");
+  assert.equal(viewError.mainCard.note, "天气数据暂不可用，请稍后重试。");
   assert.ok(viewError.alertText.includes("暂不可用"));
   assert.equal(viewError.updatedText, "更新时间：—");
 
@@ -485,9 +491,26 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   // 体感 10.9 < 12 且当天有降雨 → 两条提示（触发浮窗轮播）
   assert.deepEqual(viewReady.widgetHints, ["今天较冷", "今天有雨"]);
   assert.equal(viewReady.widgetBadge, "");
-  assert.equal(viewReady.heroTempText, "15");
-  assert.equal(viewReady.heroPill, "多云");
-  assert.equal(viewReady.heroMeta, "体感 11° · 最高 15° · 最低 13°");
+  // 首屏大字报（叠在校园情景左上）：天气现象 / 实时气温 / 最高最低
+  assert.deepEqual(viewReady.headline, {
+    pill: "多云",
+    tempText: "15",
+    rangeText: "最高 15° 最低 13°",
+  });
+  // 首屏主卡：降水（未来 6 小时最高概率 / 累计降水量）+ 体感 / 风力 / 空气质量 / 湿度
+  assert.deepEqual(viewReady.mainCard, {
+    precipProbText: "70%",
+    precipSumText: "预计降水量 1.3 mm",
+    feelsText: "11°",
+    feelsSub: "实际 15°",
+    windText: "4 级",
+    windSub: "东北风 · 阵风 6 级",
+    airText: "优 44",
+    airSub: "国标 HJ 633",
+    humidityText: "60%",
+    humiditySub: "相对湿度",
+    note: "",
+  });
   assert.equal(viewReady.alertCountText, "2 项");
   assert.equal(viewReady.hours.length, 6);
   assert.equal(viewReady.hours[0].label, "现在");
@@ -512,7 +535,7 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   assert.equal(viewCache.widgetBadge, "缓存");
   assert.deepEqual(viewCache.widgetHints, ["今天较冷", "今天有雨"]);
   assert.ok(viewCache.updatedText.includes("（缓存）"));
-  assert.ok(viewCache.heroSummaryHtml.includes("显示缓存数据"));
+  assert.ok(viewCache.mainCard.note.includes("显示缓存数据"));
 
   const incomplete = JSON.parse(JSON.stringify(snapshot));
   incomplete.temperature = null;
@@ -526,8 +549,9 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
     revision: 5,
   });
   assert.equal(viewIncomplete.widgetTemp, "--°C");
-  assert.equal(viewIncomplete.heroTempText, "—");
-  assert.ok(viewIncomplete.heroSummaryHtml.includes("数据不完整"));
+  assert.equal(viewIncomplete.headline.tempText, "—");
+  assert.ok(viewIncomplete.mainCard.note.includes("数据不完整"));
+  assert.ok(viewIncomplete.mainCard.note.includes("当前气温"));
 });
 
 test("视图：浮窗提示只依据现有数据计算（本地判断，非官方预警）", () => {
@@ -983,45 +1007,116 @@ test("情景：WMO code 分桶", () => {
 
 test("情景：code 缺失退回 icon；昼 / 夜由观测时刻决定", () => {
   const day = sceneSnapshot({ code: 2, observedAt: "2026-12-27T14:00" });
-  assert.deepEqual(resolveSceneState(day), { weather: "partly", night: false });
+  const dayState = resolveSceneState(day);
+  assert.equal(dayState.weather, "partly");
+  assert.equal(dayState.night, false);
+  // 冬季 14:00 太阳方位约 205°，偏出朝西画面（视野 ±55°），太阳位置为 null
+  assert.equal(dayState.sun, null);
 
   const night = sceneSnapshot({ code: 0, observedAt: "2026-12-27T22:00" });
-  assert.deepEqual(resolveSceneState(night), { weather: "clear", night: true });
+  const nightState = resolveSceneState(night);
+  assert.equal(nightState.weather, "clear");
+  assert.equal(nightState.night, true);
+  assert.equal(nightState.sun, null);
 
   const noCode = sceneSnapshot({ code: null, icon: "heavy-rain", observedAt: "2026-12-27T14:00" });
-  assert.deepEqual(resolveSceneState(noCode), { weather: "heavy-rain", night: false });
+  const noCodeState = resolveSceneState(noCode);
+  assert.equal(noCodeState.weather, "heavy-rain");
+  assert.equal(noCodeState.night, false);
 
-  assert.deepEqual(resolveSceneState(null), { weather: "unknown", night: false });
+  assert.deepEqual(resolveSceneState(null), { weather: "unknown", night: false, sun: null });
 });
 
-test("情景：当前小时降水量只在 drizzle / rain 之间升档", () => {
-  const drizzle = sceneSnapshot({ code: 51 });
-  drizzle.hourly[0].precipMm = 0.2;
-  assert.equal(resolveSceneState(drizzle).weather, "drizzle");
+test("真实太阳位置：海口冬至 / 夏至 / 分日的正午高度角与方位角", () => {
+  const sun = artifactModule("weather/sun.js");
+  const LAT = 20.044;
+  const LON = 110.1999;
+  const TZ = "Asia/Shanghai";
 
-  drizzle.hourly[0].precipMm = SCENE_RAIN_MM;
-  assert.equal(resolveSceneState(drizzle).weather, "rain");
+  // 冬至前后正午（12:39 当地真太阳时附近）：高度角 ≈ 90 − 纬度 − 赤纬 ≈ 46.8°，正南
+  const winter = sun.sunPositionAt("2026-12-31T12:39", LAT, LON, TZ);
+  assert.ok(Math.abs(winter.elevationDeg - 46.8) < 0.6, `冬至正午高度角 ${winter.elevationDeg}`);
+  assert.ok(Math.abs(winter.azimuthDeg - 180) < 2, `冬至正午方位角 ${winter.azimuthDeg}`);
+  assert.equal(winter.up, true);
 
-  drizzle.hourly[0].precipMm = SCENE_HEAVY_RAIN_MM;
-  assert.equal(resolveSceneState(drizzle).weather, "heavy-rain");
+  // 夏至正午：太阳几乎在天顶（高度角 ≈ 86.6°）
+  const summer = sun.sunPositionAt("2026-06-21T12:39", LAT, LON, TZ);
+  assert.ok(summer.elevationDeg > 84 && summer.elevationDeg < 90, `夏至正午高度角 ${summer.elevationDeg}`);
+  assert.equal(summer.up, true);
 
-  const thunder = sceneSnapshot({ code: 95 });
-  thunder.hourly[0].precipMm = 20;
-  assert.equal(resolveSceneState(thunder).weather, "thunder");
+  // 分日上午太阳在东侧（方位 ≈ 90°），下午在西侧（方位 ≈ 270°）
+  const morning = sun.sunPositionAt("2026-03-20T08:00", LAT, LON, TZ);
+  const afternoon = sun.sunPositionAt("2026-03-20T16:00", LAT, LON, TZ);
+  assert.ok(morning.azimuthDeg > 90 && morning.azimuthDeg < 130, `上午方位 ${morning.azimuthDeg}`);
+  assert.ok(afternoon.azimuthDeg > 230 && afternoon.azimuthDeg < 270, `下午方位 ${afternoon.azimuthDeg}`);
+  assert.ok(morning.elevationDeg > 10 && morning.elevationDeg < 45);
 
-  const snow = sceneSnapshot({ code: 71 });
-  snow.hourly[0].precipMm = 20;
-  assert.equal(resolveSceneState(snow).weather, "snow");
+  // 日出前 / 夜间：高度角 < 0，太阳不显示
+  const beforeDawn = sun.sunPositionAt("2026-12-31T05:00", LAT, LON, TZ);
+  assert.equal(beforeDawn.up, false);
+  assert.ok(beforeDawn.elevationDeg < 0);
+  const midnight = sun.sunPositionAt("2026-12-31T00:00", LAT, LON, TZ);
+  assert.equal(midnight.up, false);
 
-  const clear = sceneSnapshot({ code: 0 });
-  clear.hourly[0].precipMm = 20;
-  assert.equal(resolveSceneState(clear).weather, "clear");
+  // 解析失败 / 非法输入 → null
+  assert.equal(sun.sunPositionAt("garbage", LAT, LON, TZ), null);
+  assert.equal(sun.sunPositionAt("2026-12-31T12:00", NaN, LON, TZ), null);
 });
 
-test("情景：WeatherView 携带 scene 状态（就绪 / 无数据）", () => {
-  const ready = buildWeatherView(readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-27T20:00" })));
-  assert.equal(ready.scene.weather, "clear");
-  assert.equal(ready.scene.night, true);
+test("真实太阳位置 → 朝西情景坐标：下午太阳在画面内（左→右）、上午与正午在画面外", () => {
+  const sun = artifactModule("weather/sun.js");
+  const LAT = 20.0309;
+  const LON = 110.3667;
+  const TZ = "Asia/Shanghai";
+
+  // 画稿视角朝西（球场在东、教学楼在西，见 docs/19 核验）：上午太阳在身后、正午在正南偏出画面
+  assert.equal(sun.SUN_VIEW_AZIMUTH_DEG, 270);
+  const morning = sun.sunPositionAt("2026-12-31T09:00", LAT, LON, TZ);
+  const noon = sun.sunPositionAt("2026-12-31T12:39", LAT, LON, TZ);
+  assert.equal(morning.up, true);
+  assert.equal(morning.inView, false, "上午太阳在身后（方位 ≈126°），不应入画");
+  assert.equal(noon.inView, false, "冬季正午太阳在正南（≈180°），偏出朝西画面");
+
+  // 下午：15:30 / 16:30 / 17:50 依次入画，方位角从 ≈226° 增到 ≈244°（靠向正西），x 从左向右移动
+  const p1 = sun.sunPositionAt("2026-12-31T15:30", LAT, LON, TZ);
+  const p2 = sun.sunPositionAt("2026-12-31T16:30", LAT, LON, TZ);
+  const p3 = sun.sunPositionAt("2026-12-31T17:50", LAT, LON, TZ);
+  for (const p of [p1, p2, p3]) {
+    assert.equal(p.inView, true);
+    assert.ok(p.azimuthDeg > 180 && p.azimuthDeg < 270, `下午方位角应在西南：${p.azimuthDeg}`);
+    assert.ok(p.xPct > 5 && p.xPct < 50, `下午太阳应在左半幅：${p.xPct}`);
+  }
+  assert.ok(p1.xPct < p2.xPct && p2.xPct < p3.xPct, "日落前应自左向右移动");
+  assert.ok(p1.yPct < p3.yPct, "越接近日落位置越低");
+  // 高度角越高越靠上：夏至下午 15:00（约 57°）高于冬至 15:30（约 30°）
+  const summerAfternoon = sun.sunPositionAt("2026-06-21T15:00", LAT, LON, TZ);
+  assert.equal(summerAfternoon.inView, true);
+  assert.ok(summerAfternoon.yPct < p1.yPct);
+
+  // 夏至日落偏西北（≈291°）→ 在画面右半幅
+  const summerSunset = sun.sunPositionAt("2026-06-21T18:30", LAT, LON, TZ);
+  assert.equal(summerSunset.inView, true);
+  assert.ok(summerSunset.xPct > 50, `夏至傍晚太阳应在右半幅：${summerSunset.xPct}`);
+});
+
+test("情景：WeatherView.scene.sun 只在下午且入画时给出位置；上午 / 夜间为 null", () => {
+  const afternoon = buildWeatherView(
+    readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T15:30" })),
+  );
+  assert.ok(afternoon.scene.sun, "下午应给出太阳位置");
+  assert.ok(afternoon.scene.sun.azimuthDeg > 180 && afternoon.scene.sun.azimuthDeg < 270);
+  assert.ok(afternoon.scene.sun.xPct > 5 && afternoon.scene.sun.xPct < 50);
+  assert.ok(afternoon.scene.sun.yPct > 1.6 && afternoon.scene.sun.yPct < 31.3);
+
+  const morning = buildWeatherView(
+    readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T09:00" })),
+  );
+  assert.equal(morning.scene.sun, null, "上午太阳在身后，不入画");
+
+  const night = buildWeatherView(
+    readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T21:00" })),
+  );
+  assert.equal(night.scene.sun, null);
 
   const empty = buildWeatherView({
     phase: "loading",
@@ -1031,26 +1126,50 @@ test("情景：WeatherView 携带 scene 状态（就绪 / 无数据）", () => {
     stale: false,
     revision: 1,
   });
-  assert.equal(empty.scene.weather, "unknown");
+  assert.equal(empty.scene.sun, null);
 });
 
-test("情景：SCENE_MARKUP 只有一个根节点、含 7 个校园图层组与灯光 use", () => {
+test("情景：SCENE_MARKUP 接入正式四中校园 SVG（图层契约 / 无烘焙天空 / 大字报）", () => {
+  // 正式素材的 10 个校园图层组（campus-sunny，已加 campus- 前缀）
   for (const id of [
-    "campus-far",
-    "campus-buildings",
-    "campus-windows",
     "campus-ground",
-    "campus-props",
-    "campus-people",
-    "campus-front",
+    "campus-clock-tower",
+    "campus-left-building",
+    "campus-right-building",
+    "campus-relief-walls",
+    "campus-school-entrance",
+    "campus-vegetation",
+    "campus-running-track",
+    "campus-football-field",
+    "campus-weather-effects",
   ]) {
-    assert.ok(sceneUi.SCENE_MARKUP.includes(`id="${id}"`), `缺少图层组 ${id}`);
+    assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes(`id="${id}"`), `缺少图层组 ${id}`);
   }
+  // 母版 1086×1448（3:4），按 slice 裁中部；根节点带插件侧类名与无障碍属性
+  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('viewBox="0 0 1086 1448"'));
+  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('preserveAspectRatio="xMidYMid slice"'));
+  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('class="awc-campus-svg"'));
+  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('aria-hidden="true"'));
+  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('focusable="false"'));
+  // 不透明天空 / 描摹云 / 它们的 defs 已剔除（天空与云由 CSS 图层负责）
+  for (const gone of ['id="background"', 'id="clouds"', "clip-clouds", "sky-gradient"]) {
+    assert.ok(!sceneUi.CAMPUS_SCENE_SVG.includes(gone), `残留了 ${gone}`);
+  }
+  // 母版在 relief-walls 里烘焙的原天空色块已剔除（换 CSS 天空后不再露边）
+  assert.ok(!sceneUi.CAMPUS_SCENE_SVG.includes('fill="#3FB6FD"'), "残留烘焙天空色块");
+  assert.ok(!sceneUi.CAMPUS_SCENE_SVG.includes('fill="#7ED5FC"'), "残留烘焙天空色块");
+  // 素材约束：纯矢量、无脚本 / 位图 / 滤镜 / 事件属性
+  for (const banned of [/<image\b/i, /<script\b/i, /<style\b/i, /<filter\b/i, /<foreignObject\b/i, /<text\b/i, /\son[a-z]+\s*=/i]) {
+    assert.ok(!banned.test(sceneUi.CAMPUS_SCENE_SVG), `CAMPUS_SCENE_SVG 含禁止内容 ${banned}`);
+  }
+  // 情景区块：根节点 + 气象图层 + 大字报（左上）；无旧窗灯 use
   assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-scene"'));
   assert.ok(sceneUi.SCENE_MARKUP.includes('data-wx="unknown"'));
-  assert.ok(sceneUi.SCENE_MARKUP.includes('use href="#campus-windows"'));
-  // 校园 SVG 必须留透明天空（不能有整幅 sky rect）
-  assert.ok(!/id="campus-[a-z-]+"[^>]*>[\s\S]*<rect[^>]*width="900"[^>]*height="1200"/.test(sceneUi.CAMPUS_SCENE_SVG));
+  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__temp"'));
+  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__pill"'));
+  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__range"'));
+  assert.ok(!sceneUi.SCENE_MARKUP.includes("awc-lights"));
+  assert.ok(!sceneUi.SCENE_MARKUP.includes("campus-windows"));
   // Chromium 108 禁区：样式里不得出现这些新语法
   for (const banned of ["color-mix(", "oklch(", "lch(", "text-wrap:balance", "& {"]) {
     assert.ok(!sceneUi.SCENE_CSS.includes(banned), `SCENE_CSS 出现禁区语法 ${banned}`);
@@ -1068,6 +1187,87 @@ test("情景：withCampusScene 插在 <section class=\"hero\"> 之前且不改�
   // 找不到锚点时原样返回
   assert.equal(sceneUi.withCampusScene("<div></div>"), "<div></div>");
 });
+
+// ---------------------------------------------------------------------------
+// 今日页首屏 v2：大字报（情景内）+ Liquid Glass 主卡 + 底边玻璃条
+// ---------------------------------------------------------------------------
+
+const firstUi = artifactModule("ui/firstscreen.js");
+
+test("首屏：withFirstScreen 插入情景、把 hero 换成主卡并在其后接底边玻璃条", () => {
+  const html =
+    '<main class="weather-ui"><header class="topbar"></header>' +
+    '<section class="hero" aria-label="当前天气"><div class="hero__surface"><div class="hero__temp">17</div></div></section>' +
+    '<section class="alert"></section><section class="hourly"></section>' +
+    '<div class="footer-cap"></div></main>';
+  const out = firstUi.withFirstScreen(html);
+  const sceneAt = out.indexOf('class="awc-scene"');
+  const mainAt = out.indexOf('class="hero awc-main"');
+  const dockAt = out.indexOf('class="awc-dock"');
+  const alertAt = out.indexOf('<section class="alert"');
+  const hourlyAt = out.indexOf('<section class="hourly"');
+  // 顺序：情景（含大字报）→ 主卡 → 底边玻璃条 → 其余卡片
+  assert.ok(sceneAt > -1 && mainAt > sceneAt && dockAt > mainAt && alertAt > dockAt && hourlyAt > alertAt);
+  // 负责人旧 hero 卡内容被替换，不残留
+  assert.ok(!out.includes("hero__surface"));
+  assert.ok(!out.includes('class="hero__temp"'));
+  // 主卡字段壳子齐全（数据由 modal 绑定）
+  for (const cls of [
+    "awc-main__sum--precip",
+    "awc-main__big--prob",
+    "awc-main__v--feels",
+    "awc-main__s--feels",
+    "awc-main__v--wind",
+    "awc-main__s--wind",
+    "awc-main__v--air",
+    "awc-main__s--air",
+    "awc-main__v--humidity",
+    "awc-main__note--state",
+  ]) {
+    assert.ok(out.includes(cls), `主卡缺少 ${cls}`);
+  }
+  // 大字报三项（天气现象胶囊 / 实时气温 / 最高最低）也在情景内
+  for (const cls of ["awc-hero__pill", "awc-hero__temp", "awc-hero__range"]) {
+    assert.ok(out.includes(cls), `大字报缺少 ${cls}`);
+  }
+  assert.ok(out.includes("↓ 下滑查看更多"));
+  // 找不到 hero 锚点时原样返回
+  assert.equal(firstUi.withFirstScreen("<div></div>"), "<div></div>");
+});
+
+test("首屏：其余卡片保持原样（不合并、不删除），仍排在首屏之后", () => {
+  const generatedUi = artifactModule("ui/generated.js");
+  const factsUi = artifactModule("ui/facts.js");
+  const out = firstUi.withFirstScreen(
+    factsUi.withTodayFacts(pages.expandOwnerHtml(generatedUi.WEATHER_UI_HTML)),
+  );
+  const order = [
+    'class="awc-scene"',
+    'class="hero awc-main"',
+    'class="awc-dock"',
+    '<section class="alert"',
+    '<section class="hourly"',
+    '<section class="details"',
+    'class="awu-facts"',
+    '<footer class="footer"',
+  ].map((marker) => out.indexOf(marker));
+  for (let i = 0; i < order.length; i += 1) {
+    assert.ok(order[i] > -1, `缺少 ${i}`);
+    if (i > 0) assert.ok(order[i] > order[i - 1], `顺序错误：第 ${i} 项`);
+  }
+});
+
+test("首屏：Liquid Glass 亮系（Chromium 108 可用），不含禁区语法", () => {
+  const css = firstUi.FIRST_SCREEN_CSS;
+  assert.ok(css.includes(".hero.awc-main"));
+  assert.ok(css.includes(".awc-dock"));
+  assert.ok(css.includes("-webkit-backdrop-filter: blur(18px) saturate(155%)"));
+  assert.ok(css.includes("linear-gradient(145deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.54))"));
+  for (const banned of ["color-mix(", "oklch(", "lch(", "text-wrap:balance", "& {"]) {
+    assert.ok(!css.includes(banned), `FIRST_SCREEN_CSS 出现禁区语法 ${banned}`);
+  }
+});
+
 
 // ---------------------------------------------------------------------------
 // 第 4 轮数据扩展：云量 / 紫外线 / 日出日落

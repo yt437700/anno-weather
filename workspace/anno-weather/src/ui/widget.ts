@@ -6,8 +6,8 @@
  *   2. 接收用户点击，由上层打开天气详情 Modal。
  *
  * 第二版修正后的设计（统一内容区轮播）：
- *   - 固定尺寸单卡片（224×100），内部只有一个居中的内容显示区（.aw-stage），
- *     不上下分行、不固定天气主体再追加第二行提醒；
+ *   - 固定尺寸单卡片（WIDGET_WIDTH × WIDGET_HEIGHT = 240×64，见下方常量），内部只有
+ *     一个居中的内容显示区（.aw-stage），不上下分行、不固定天气主体再追加第二行提醒；
  *   - 内容序列：[天气主体（如「阴 11°C」）, 提醒1, 提醒2, …]，同一位置 fade 交替；
  *       没有提醒 → 始终静态显示天气主体，不启动定时器；
  *       有 1 条提醒 → 天气主体 ↔ 该提醒 交替；
@@ -28,6 +28,15 @@ import type { AnnoDOMAPI, AnnoElement } from "@anno/plugin-sdk";
 import { escapeHtml, type WeatherView } from "./view";
 import { reminderIconSvg, type ReminderIconKind } from "./icons";
 
+/**
+ * 浮窗尺寸规范（2026-12-31 定稿，与 #cr-bar 同宽）：
+ *   - 右上角固定 240×64，距右 14px、距顶 12px；宿主右上角已有 #cr-bar（240×68）时下移到 top: 110px；
+ *   - 窄屏（≤520px）right 10px、max-width: calc(100vw - 20px)；更宽时 max-width: min(240px, calc(100vw - 28px))；
+ *   - 宽高为定值，不再随内容伸缩（原 max-content 自适应 + sizer 测量层已移除）。
+ */
+export const WIDGET_WIDTH = 240;
+export const WIDGET_HEIGHT = 64;
+
 export const WIDGET_ID = "anno-weather-widget";
 export const WIDGET_STYLE_ID = "anno-weather-widget-style";
 /** 轮播间隔（4–5 秒，取 4.5 秒） */
@@ -46,9 +55,9 @@ export const WIDGET_CSS: string = `
   justify-content: center;
   gap: 8px;
   box-sizing: border-box;
-  width: max-content;
-  max-width: min(240px, calc(100vw - 28px));
-  height: 64px;
+  width: ${WIDGET_WIDTH}px;
+  max-width: min(${WIDGET_WIDTH}px, calc(100vw - 28px));
+  height: ${WIDGET_HEIGHT}px;
   padding: 8px 16px;
   border: 1px solid #dbe6fb;
   border-radius: 18px;
@@ -92,10 +101,6 @@ body:has(#cr-bar) #${WIDGET_ID} {
 }
 #${WIDGET_ID} .aw-slide--visible {
   opacity: 1;
-}
-#${WIDGET_ID} .aw-slide--sizer {
-  visibility: hidden;
-  pointer-events: none;
 }
 #${WIDGET_ID} .aw-slide--enter {
   animation: anno-weather-slide-in 280ms ease both;
@@ -297,15 +302,6 @@ function slideMarkup(
   );
 }
 
-function sizerMarkup(view: WeatherView): string {
-  const count = widgetSlideCount(view);
-  let out = "";
-  for (let i = 0; i < count; i += 1) {
-    out += slideMarkup(view, i, "aw-slide--sizer", true);
-  }
-  return out;
-}
-
 function stageMarkup(view: WeatherView, options: WidgetRenderOptions): string {
   const count = widgetSlideCount(view);
   const index = clampIndex(options.slideIndex ?? 0, count);
@@ -317,7 +313,6 @@ function stageMarkup(view: WeatherView, options: WidgetRenderOptions): string {
   if (prev !== null && prev !== index) {
     return (
       `<span class="aw-stage">` +
-      sizerMarkup(view) +
       slideMarkup(view, prev, "aw-slide--leave", true) +
       slideMarkup(view, index, "aw-slide--enter aw-slide--visible") +
       `</span>`
@@ -325,7 +320,6 @@ function stageMarkup(view: WeatherView, options: WidgetRenderOptions): string {
   }
   return (
     `<span class="aw-stage">` +
-    sizerMarkup(view) +
     slideMarkup(view, index, "aw-slide--visible") +
     `</span>`
   );

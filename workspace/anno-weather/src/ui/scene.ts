@@ -2,11 +2,19 @@
  * 校园情景（3:4 竖版）· 插件侧扩展，不改负责人 ui/ 源文件。
  * ---------------------------------------------------------------------------
  * 结构（自底向上，全部是绝对定位的 HTML 图层，动画只加在 HTML div 上）：
- *   sky → stars → celestial（日/月）→ clouds → campus（校园 SVG）
- *   → night（夜色罩）→ lights（窗灯）→ fog → rain / snow → flash（雷电）
+ *   sky → stars → celestial（日/月）→ clouds → campus（正式四中校园 SVG）
+ *   → night（夜色罩）→ fog → rain / snow → flash（雷电）→ hero（大字报）
  *
- * 校园本体是占位 SVG（viewBox 0 0 900 1200，7 个命名图层组），
- * 等负责人提供正式的四中校园 SVG 后，只需替换 CAMPUS_SCENE_SVG 一个常量。
+ * 校园本体来自正式素材 assets/campus-sunny.svg（母版 1086×1448，3:4），
+ * 由 `scripts/build-campus-scene.js` 机械生成 src/ui/campus-sunny.generated.ts：
+ *   - 去掉母版的 background（不透明晴空）与 clouds（描摹的实色云）——
+ *     天空与云继续由本文件的 `.awc-sky` / `.awc-clouds` CSS 图层负责，
+ *     以便保留 12 档天气、昼夜与云漂移动画；
+ *   - 保留 10 个校园图层组（campus-ground / clock-tower / left-building /
+ *     right-building / relief-walls / school-entrance / vegetation /
+ *     running-track / football-field / weather-effects，均带 campus- 前缀）；
+ *   - 夜景只有夜色罩：新素材没有独立的「仅窗户」透明图层，暂不做窗灯
+ *     （如需窗灯，应从母版另导透明窗层，不能整栋建筑点亮）。
  *
  * 约束：
  *   - 只按「时间段（昼夜）」变化，不做校园作息定制；
@@ -15,133 +23,39 @@
  *   - 情景只是背景，不承载任何行动结论。
  */
 
-/** 占位校园 SVG：7 个必需图层组（campus-far / buildings / windows / ground / props / people / front） */
-export const CAMPUS_SCENE_SVG = `<svg class="awc-campus-svg" viewBox="0 0 900 1200" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-<defs>
-<linearGradient id="awc-hill-far" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#c3d8ea"/><stop offset="1" stop-color="#a9c4da"/>
-</linearGradient>
-<linearGradient id="awc-hill-near" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#b3cbe0"/><stop offset="1" stop-color="#93b0c9"/>
-</linearGradient>
-<linearGradient id="awc-wall" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#f4f8fd"/><stop offset="1" stop-color="#dce7f4"/>
-</linearGradient>
-<linearGradient id="awc-wall-shade" x1="0" y1="0" x2="1" y2="0">
-<stop offset="0" stop-color="#c9d9ea" stop-opacity="0"/>
-<stop offset="1" stop-color="#b6c9de" stop-opacity="0.55"/>
-</linearGradient>
-<linearGradient id="awc-tower" x1="0" y1="0" x2="1" y2="0">
-<stop offset="0" stop-color="#eef4fb"/><stop offset="0.62" stop-color="#d8e4f2"/><stop offset="1" stop-color="#c5d6e8"/>
-</linearGradient>
-<linearGradient id="awc-roof" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#d3e2f1"/><stop offset="1" stop-color="#b6cbe0"/>
-</linearGradient>
-<linearGradient id="awc-glass" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8f1fb"/>
-</linearGradient>
-<linearGradient id="awc-track" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#e09a70"/><stop offset="1" stop-color="#c87e58"/>
-</linearGradient>
-<linearGradient id="awc-grass" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#96c98a"/><stop offset="1" stop-color="#7fb26f"/>
-</linearGradient>
-<linearGradient id="awc-tree" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#79ad78"/><stop offset="1" stop-color="#55895b"/>
-</linearGradient>
-</defs>
-<g id="campus-far">
-<path d="M0 700 C120 660 210 684 300 666 C400 646 470 676 560 662 C660 646 760 678 900 650 L900 790 L0 790 Z" fill="url(#awc-hill-far)"/>
-<path d="M0 726 C140 700 260 722 380 706 C520 686 640 716 780 700 C830 694 870 702 900 698 L900 790 L0 790 Z" fill="url(#awc-hill-near)"/>
-</g>
-<g id="campus-buildings">
-<rect x="168" y="520" width="566" height="250" rx="10" fill="url(#awc-wall)"/>
-<rect x="700" y="520" width="34" height="250" rx="10" fill="url(#awc-wall-shade)"/>
-<rect x="150" y="498" width="602" height="32" rx="8" fill="url(#awc-roof)"/>
-<rect x="150" y="524" width="602" height="7" fill="#a9c0d8" opacity="0.45"/>
-<rect x="394" y="360" width="112" height="300" rx="8" fill="url(#awc-tower)"/>
-<path d="M394 360 L450 318 L506 360 Z" fill="url(#awc-roof)"/>
-<rect x="386" y="352" width="128" height="16" rx="6" fill="#b9cde1"/>
-<circle cx="450" cy="420" r="36" fill="url(#awc-glass)" stroke="#9db7d1" stroke-width="6"/>
-<circle cx="450" cy="420" r="29" fill="none" stroke="#d5e2ef" stroke-width="2"/>
-<path d="M450 420 L450 398 M450 420 L468 430" fill="none" stroke="#5d7b9c" stroke-width="5" stroke-linecap="round"/>
-<rect x="410" y="690" width="80" height="80" rx="10" fill="#cfe0f0"/>
-<rect x="420" y="700" width="60" height="70" rx="6" fill="#9fb8cf"/>
-<rect x="415" y="766" width="70" height="8" rx="4" fill="#c2d3e3"/>
-<rect x="60" y="600" width="22" height="170" rx="6" fill="#c9d6e4"/>
-<rect x="158" y="600" width="22" height="170" rx="6" fill="#c9d6e4"/>
-<rect x="52" y="586" width="136" height="20" rx="8" fill="#b9cbdd"/>
-</g>
-<g id="campus-windows">
-<rect x="196" y="548" width="44" height="34" rx="4"/>
-<rect x="264" y="548" width="44" height="34" rx="4"/>
-<rect x="332" y="548" width="44" height="34" rx="4"/>
-<rect x="524" y="548" width="44" height="34" rx="4"/>
-<rect x="592" y="548" width="44" height="34" rx="4"/>
-<rect x="660" y="548" width="44" height="34" rx="4"/>
-<rect x="196" y="612" width="44" height="34" rx="4"/>
-<rect x="264" y="612" width="44" height="34" rx="4"/>
-<rect x="332" y="612" width="44" height="34" rx="4"/>
-<rect x="524" y="612" width="44" height="34" rx="4"/>
-<rect x="592" y="612" width="44" height="34" rx="4"/>
-<rect x="660" y="612" width="44" height="34" rx="4"/>
-<rect x="196" y="676" width="44" height="34" rx="4"/>
-<rect x="264" y="676" width="44" height="34" rx="4"/>
-<rect x="332" y="676" width="44" height="34" rx="4"/>
-<rect x="524" y="676" width="44" height="34" rx="4"/>
-<rect x="592" y="676" width="44" height="34" rx="4"/>
-<rect x="660" y="676" width="44" height="34" rx="4"/>
-<rect x="422" y="474" width="18" height="30" rx="3"/>
-<rect x="462" y="474" width="18" height="30" rx="3"/>
-<rect x="422" y="534" width="18" height="30" rx="3"/>
-<rect x="462" y="534" width="18" height="30" rx="3"/>
-</g>
-<g id="campus-ground">
-<ellipse cx="450" cy="812" rx="352" ry="66" fill="url(#awc-track)"/>
-<ellipse cx="450" cy="812" rx="296" ry="48" fill="url(#awc-grass)"/>
-<ellipse cx="450" cy="812" rx="232" ry="30" fill="#7cb26e"/>
-<path d="M110 806 A340 70 0 0 1 790 806" fill="none" stroke="#f0c3a4" stroke-width="2" opacity="0.6"/>
-<rect x="150" y="744" width="602" height="10" rx="5" fill="#cfd9e3"/>
-</g>
-<g id="campus-props">
-<rect x="760" y="600" width="6" height="170" rx="3" fill="#aebdcc"/>
-<path d="M763 606 C782 610 796 616 812 620 L812 634 C796 630 782 624 763 620 Z" fill="#e05252"/>
-<rect x="104" y="636" width="6" height="134" rx="3" fill="#b6c4d2"/>
-<circle cx="107" cy="630" r="11" fill="#f4d47c"/>
-<rect x="834" y="636" width="6" height="134" rx="3" fill="#b6c4d2"/>
-<circle cx="837" cy="630" r="11" fill="#f4d47c"/>
-</g>
-<g id="campus-people">
-<circle cx="330" cy="784" r="11" fill="#4d6582"/>
-<rect x="322" y="796" width="16" height="30" rx="6" fill="#4d6582"/>
-<circle cx="368" cy="790" r="10" fill="#5a7189"/>
-<rect x="360" y="801" width="16" height="26" rx="6" fill="#5a7189"/>
-<circle cx="560" cy="788" r="11" fill="#4d6582"/>
-<rect x="552" y="800" width="16" height="28" rx="6" fill="#4d6582"/>
-</g>
-<g id="campus-front">
-<path d="M52 1200 L52 862 C14 842 16 794 60 782 C52 742 112 730 126 768 C172 778 170 838 132 858 L132 1200 Z" fill="url(#awc-tree)"/>
-<rect x="78" y="850" width="18" height="90" rx="6" fill="#6b5b4a" opacity="0.7"/>
-<path d="M848 1200 L848 880 C808 860 810 812 854 800 C846 760 906 748 920 786 C966 796 964 856 926 876 L926 1200 Z" fill="url(#awc-tree)"/>
-<rect x="872" y="868" width="18" height="90" rx="6" fill="#6b5b4a" opacity="0.7"/>
-<rect x="0" y="1010" width="900" height="26" fill="#c7d2dd"/>
-</g>
-</svg>`;
+import { CAMPUS_SUNNY_SVG } from "./campus-sunny.generated";
+
+/** 正式四中校园 SVG（viewBox 0 0 1086 1448，由构建脚本从母版生成插件变体） */
+export const CAMPUS_SCENE_SVG: string = CAMPUS_SUNNY_SVG;
+
+/**
+ * 大字报（叠在情景左上，避开画面中央的钟楼）：
+ * 地点 + 天气现象胶囊 + 实时气温 + 最高/最低。只呈现客观事实。
+ */
+export const SCENE_HERO_MARKUP: string =
+  `<div class="awc-hero">` +
+  `<div class="awc-hero__scrim" aria-hidden="true"></div>` +
+  `<div class="awc-hero__place"><i class="bi bi-geo-alt-fill" aria-hidden="true"></i><span>海口四中 · 美兰区</span></div>` +
+  `<div class="awc-hero__stack">` +
+  `<span class="awc-hero__pill">—</span>` +
+  `<div class="awc-hero__temp" aria-label="当前气温 —">—</div>` +
+  `<div class="awc-hero__range">最高 — 最低 —</div>` +
+  `</div></div>`;
 
 /** 情景区块：插在今日页 <section class="hero"> 之前（见 withCampusScene） */
 export const SCENE_MARKUP =
-  `<section class="awc-scene" data-wx="unknown" data-night="0" aria-hidden="true">` +
+  `<section class="awc-scene" data-wx="unknown" data-night="0" data-sun="0">` +
   `<div class="awc-layer awc-sky"></div>` +
   `<div class="awc-layer awc-stars"></div>` +
   `<div class="awc-layer awc-celestial"><i class="awc-sun"></i><i class="awc-moon"></i></div>` +
   `<div class="awc-layer awc-clouds"><i class="awc-cloud awc-cloud--a"></i><i class="awc-cloud awc-cloud--b"></i><i class="awc-cloud awc-cloud--c"></i></div>` +
   `<div class="awc-layer awc-campus">${CAMPUS_SCENE_SVG}</div>` +
   `<div class="awc-layer awc-night"></div>` +
-  `<div class="awc-layer awc-lights"><svg viewBox="0 0 900 1200" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#campus-windows"/></svg></div>` +
   `<div class="awc-layer awc-fog"></div>` +
   `<div class="awc-layer awc-rain"></div>` +
   `<div class="awc-layer awc-snow"></div>` +
   `<div class="awc-layer awc-flash"></div>` +
+  `${SCENE_HERO_MARKUP}` +
   `</section>`;
 
 /**
@@ -162,14 +76,12 @@ export const SCENE_CSS: string = `
   position: relative;
   height: 480px;
   flex: 0 0 480px;
-  margin: 18px 18px 0;
+  margin: 12px 18px 0;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 18px;
   background: #8fb8e0;
 }
 .anno-weather-ui .awc-layer { position: absolute; inset: 0; pointer-events: none; }
-.anno-weather-ui .awc-scene[data-wx="clear"] ~ .hero,
-.anno-weather-ui .awc-scene ~ .hero { margin-top: 18px; }
 
 /* ---- 天空（按天气档位写死色值；夜间统一压深） ---- */
 .anno-weather-ui .awc-sky { background: linear-gradient(180deg, #4a95e6 0%, #cfeaff 100%); }
@@ -203,12 +115,28 @@ export const SCENE_CSS: string = `
 
 .anno-weather-ui .awc-sun,
 .anno-weather-ui .awc-moon { position: absolute; border-radius: 50%; opacity: 0; transition: opacity 0.4s; }
+/* 太阳：位置由真实太阳位置计算（src/weather/sun.ts → WeatherView.scene.sun），
+   modal applyData 用 setStyle 写入 left / top（百分比，随观测时刻变化：上午偏左、正午居中、
+   下午偏右；高度角越高越靠上）。太阳层在校园 SVG 之下，低高度角会被建筑自然遮挡；
+   data-sun="0"（夜间 / 太阳在地平线下 / 时间解析失败）时不显示。
+   以下 left/top 是无太阳数据时的占位值（正午附近的顶部居中）。 */
 .anno-weather-ui .awc-sun {
-  right: 78px; top: 52px; width: 132px; height: 132px;
-  background: radial-gradient(circle at 50% 50%, #fff7dd 0%, #ffd166 42%, rgba(255, 209, 102, 0) 72%);
+  left: 50%; top: 16%; width: 156px; height: 156px; margin-left: -78px; margin-top: -78px;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 250, 228, 0.98) 0%, rgba(255, 240, 176, 0.94) 14%, rgba(255, 226, 130, 0.76) 30%, rgba(255, 214, 104, 0.44) 45%, rgba(255, 206, 92, 0.18) 60%, rgba(255, 204, 90, 0) 74%);
 }
+/* 太阳 = 柔和发光球：中心近白、向外由暖黄过渡到透明（与画稿的平滑天空渐变相融），
+   不用硬边圆盘 / 同心光环，避免像贴纸。 */
+.anno-weather-ui .awc-sun::before {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 62px; height: 62px; margin: -31px 0 0 -31px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 46% 42%, #fffbe6 0%, #fff2b8 46%, #ffdc74 100%);
+  box-shadow: 0 0 18px 4px rgba(255, 232, 150, 0.5);
+}
+.anno-weather-ui .awc-scene[data-sun="0"] .awc-sun { display: none; }
+/* 月亮：固定在右上天际线以上的净空（随真实月相 / 月位计算留待后续） */
 .anno-weather-ui .awc-moon {
-  right: 92px; top: 62px; width: 74px; height: 74px;
+  right: 104px; top: 20px; width: 66px; height: 66px;
   background: radial-gradient(circle at 38% 36%, #f4f8ff 0%, #dce8f7 58%, rgba(220, 232, 247, 0) 76%);
 }
 .anno-weather-ui .awc-scene[data-night="0"][data-wx="clear"] .awc-sun,
@@ -241,17 +169,49 @@ export const SCENE_CSS: string = `
 .anno-weather-ui .awc-scene[data-wx="heavy-rain"] .awc-cloud,
 .anno-weather-ui .awc-scene[data-wx="thunder"] .awc-cloud { opacity: 0.8; }
 
-/* ---- 校园本体（固定 viewBox 900×1200，按 slice 裁中部） ---- */
+/* ---- 校园本体（正式四中校园 SVG，viewBox 1086×1448，按 slice 裁中部） ---- */
 .anno-weather-ui .awc-campus-svg { display: block; width: 100%; height: 100%; }
-.anno-weather-ui .awc-campus-svg #campus-windows { fill: #a9c7e6; }
 
-/* ---- 夜色罩 + 窗灯 ---- */
+/* ---- 夜色罩（新素材无独立窗层，夜景只压深，不做窗灯） ---- */
 .anno-weather-ui .awc-night { background: rgba(11, 22, 38, 0.55); opacity: 0; transition: opacity 0.4s; }
 .anno-weather-ui .awc-scene[data-night="1"] .awc-night { opacity: 1; }
-.anno-weather-ui .awc-lights { opacity: 0; transition: opacity 0.4s; }
-.anno-weather-ui .awc-lights svg { display: block; width: 100%; height: 100%; }
-.anno-weather-ui .awc-lights use { fill: #ffd166; }
-.anno-weather-ui .awc-scene[data-night="1"] .awc-lights { opacity: 0.92; }
+
+/* ---- 大字报（左上，避开画面中央的钟楼） ---- */
+.anno-weather-ui .awc-hero { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.anno-weather-ui .awc-hero__scrim {
+  position: absolute; inset: 0;
+  background: radial-gradient(62% 62% at 22% 40%, rgba(13, 34, 72, 0.33) 0%, rgba(13, 34, 72, 0.14) 50%, rgba(13, 34, 72, 0) 78%);
+}
+.anno-weather-ui .awc-hero__place {
+  position: absolute; top: 14px; left: 16px;
+  display: inline-flex; align-items: center; gap: 5px;
+  color: #fff; font-size: 14px; letter-spacing: 0.2px;
+  text-shadow: 0 1px 4px rgba(10, 30, 66, 0.55);
+}
+.anno-weather-ui .bi-geo-alt-fill::before { content: "\\f3e7"; }
+.anno-weather-ui .awc-hero__stack { position: absolute; left: 22px; top: 44px; display: flex; flex-direction: column; align-items: flex-start; }
+.anno-weather-ui .awc-hero__pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 28px; padding: 0 14px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.26);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  color: #fff; font-size: 15px; font-weight: 500; letter-spacing: 1px;
+}
+.anno-weather-ui .awc-hero__temp {
+  margin-top: 2px;
+  color: #fff; font-size: 88px; font-weight: 300; line-height: 1.02; letter-spacing: -4.5px;
+  text-shadow: 0 2px 18px rgba(10, 30, 66, 0.42);
+}
+.anno-weather-ui .awc-hero__temp .deg { font-weight: 200; }
+.anno-weather-ui .awc-hero__range {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.95); font-size: 17px; letter-spacing: 0.4px;
+  text-shadow: 0 1px 6px rgba(10, 30, 66, 0.5);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---- 雾 ---- */
 .anno-weather-ui .awc-fog { display: none; }

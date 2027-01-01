@@ -196,7 +196,7 @@ test("点击浮窗打开宿主 Modal，内容使用负责人 HTML，重复点击
     const modal = env.modals.created[0];
     assert.equal(modal.options.title, "天气 · 今日");
     assert.equal(modal.options.width, 781);
-    assert.equal(modal.options.height, 940);
+    assert.equal(modal.options.height, 984);
     assert.equal(modal.visible, true, "click 之后 Modal 应该可见");
     assert.equal(modal.container.clearCalls, 1);
 
@@ -207,14 +207,14 @@ test("点击浮窗打开宿主 Modal，内容使用负责人 HTML，重复点击
     assert.ok(styleEl.textContent.includes("AnnoWeather Noto Sans SC"));
     const hostDiv = modal.container.created.find((el) => el.tag === "div");
     assert.ok(hostDiv.innerHTML.includes('class="weather-ui"'));
-    assert.ok(hostDiv.innerHTML.includes("hero__temp"));
+    assert.ok(hostDiv.innerHTML.includes("awc-hero__temp"));
     assert.ok(hostDiv.innerHTML.includes("wx-hero-clear"), "应追加扩展天气符号");
     assert.equal(modal.container.appended.length, 2);
 
     // 数据写入：主温度保留 degree 环；小时/详情按真实数据写
-    assert.ok(modal.container.stub(".hero__temp").innerHTML.includes("15"));
-    assert.ok(modal.container.stub(".hero__temp").innerHTML.includes("degree"));
-    assert.equal(modal.container.stub(".hero__pill").textContent, "多云");
+    assert.ok(modal.container.stub(".awc-hero__temp").innerHTML.includes("15"));
+    assert.ok(modal.container.stub(".awc-hero__temp").innerHTML.includes("deg"));
+    assert.equal(modal.container.stub(".awc-hero__pill").textContent, "多云");
     assert.equal(modal.container.stubs(".detail-tile__sub")[0].textContent, "04:00 后有雨，预计 1.3 mm");
     assert.equal(modal.container.stubs(".detail-tile__sub")[2].textContent, "东北风 4级，阵风 6级");
     assert.equal(modal.container.stubs(".hour__label")[0].textContent, "现在");
@@ -255,13 +255,13 @@ test("数据状态变化会热更新已打开的 Modal（不重建内容）", as
     await waitFor(() => env.modals.created.length === 1 && env.modals.created[0].visible, 2000, "Modal 打开");
     const modal = env.modals.created[0];
     const builtBefore = modal.container.created.length;
-    assert.ok(modal.container.stub(".hero__temp").innerHTML.includes("15"));
+    assert.ok(modal.container.stub(".awc-hero__temp").innerHTML.includes("15"));
 
     // 数据变化后再刷新一次：已打开的 Modal 不应重建内容，只更新文字
     temperature = 22.4;
     await mainModule.__internals.refresh("test");
     await waitFor(
-      () => modal.container.stub(".hero__temp").innerHTML.includes("22"),
+      () => modal.container.stub(".awc-hero__temp").innerHTML.includes("22"),
       2000,
       "Modal 热更新",
     );
@@ -296,7 +296,7 @@ test("取数失败且无缓存 → 浮窗显示天气暂不可用", async () => 
     widget.listenerEvents[0].callback({ type: "click" });
     await waitFor(() => env.modals.created.length === 1 && env.modals.created[0].visible, 2000, "Modal 打开");
     const modal = env.modals.created[0];
-    assert.equal(modal.container.stub(".hero__pill").textContent, "暂不可用");
+    assert.equal(modal.container.stub(".awc-hero__pill").textContent, "暂不可用");
     assert.ok(modal.container.stub(".alert__text").textContent.includes("暂不可用"));
     assert.equal(modal.container.stubs(".footer__item--updated span")[1].textContent, "更新时间：—");
   } finally {
@@ -343,7 +343,7 @@ test("取数失败但有缓存 → 降级展示缓存并明确标注（不冒充
     widget.listenerEvents[0].callback({ type: "click" });
     await waitFor(() => env.modals.created.length === 1 && env.modals.created[0].visible, 2000, "Modal 打开");
     const modal = env.modals.created[0];
-    assert.ok(modal.container.stub(".hero__summary").innerHTML.includes("显示缓存数据"));
+    assert.ok(modal.container.stub(".awc-main__note--state").textContent.includes("显示缓存数据"));
     assert.ok(
       modal.container.stubs(".footer__item--updated span")[1].textContent.includes("（缓存）"),
     );
@@ -686,12 +686,20 @@ test("浮窗提醒图标映射与配色（冷 / 热 / 雨 / 风）", () => {
   assert.ok(widgetModule.WIDGET_CSS.includes("height: 64px"));
   assert.ok(widgetModule.WIDGET_CSS.includes("color: #3b82f6"));
   assert.ok(widgetModule.WIDGET_CSS.includes("color: #202124"));
-  // 右上角定位 + 宽度自适应（内容测量层 / 最大宽度上限）
+  // 尺寸规范：定值 240×64（不再随内容伸缩），窄屏用 max-width 夹紧
+  assert.equal(widgetModule.WIDGET_WIDTH, 240);
+  assert.equal(widgetModule.WIDGET_HEIGHT, 64);
+  assert.ok(widgetModule.WIDGET_CSS.includes("width: 240px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("height: 64px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("max-width: min(240px, calc(100vw - 28px))"));
+  assert.ok(!widgetModule.WIDGET_CSS.includes("max-content"));
+  assert.ok(!widgetModule.WIDGET_CSS.includes("aw-slide--sizer"));
+  // 右上角定位
   assert.ok(widgetModule.WIDGET_CSS.includes("right: 14px"));
   assert.ok(widgetModule.WIDGET_CSS.includes("left: auto"));
-  assert.ok(widgetModule.WIDGET_CSS.includes("width: max-content"));
-  assert.ok(widgetModule.WIDGET_CSS.includes("max-width: min(240px"));
-  assert.ok(widgetModule.WIDGET_CSS.includes("aw-slide--sizer"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("top: 12px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("top: 110px"));
+  assert.ok(widgetModule.WIDGET_CSS.includes("top: 88px"));
 });
 
 // ---------------------------------------------------------------------------
@@ -739,7 +747,7 @@ test("Modal 分页：导航文案「空气」、切换只切 class（不重建 D
     assert.ok(hostDiv.innerHTML.includes('data-value="10"'));
 
     const createdBefore = container.created.length;
-    const textsBefore = container.stub(".hero__temp").innerHTML;
+    const textsBefore = container.stub(".awc-hero__temp").innerHTML;
 
     // 点击「未来」标签
     tabs[1].listenerEvents[0].callback({ type: "click" });
@@ -764,7 +772,7 @@ test("Modal 分页：导航文案「空气」、切换只切 class（不重建 D
     assert.equal(await container.stub('[data-page="future"]').hasClass("awu-page--visible"), false);
     assert.equal(modal.titles[modal.titles.length - 1], "天气 · 空气");
     assert.equal(container.created.length, createdBefore, "分页切换不应重建 DOM");
-    assert.equal(container.stub(".hero__temp").innerHTML, textsBefore);
+    assert.equal(container.stub(".awc-hero__temp").innerHTML, textsBefore);
 
     // 切回今日：今日页四个 section 恢复显示，分页隐藏
     tabs[0].listenerEvents[0].callback({ type: "click" });
@@ -796,7 +804,11 @@ test("设置页：点击按钮 → 立即保存 anno.storage、刷新间隔生�
     await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
     const widget = currentWidget(env);
     await waitFor(() => widget.innerHTML.includes("15°"), 2000, "数据就绪");
-    assert.ok(widget.innerHTML.includes("今天较冷"), "默认开启浮窗提醒（体感 10.9 → 今天较冷）");
+    // 提醒默认开启：aria-label 列出天气主体 + 全部本地提示（轮播按 4.5s 依次显示，默认帧只画天气主体）
+    assert.ok(
+      String(widget.attrs.get("aria-label") || "").includes("今天较冷"),
+      "默认开启浮窗提醒（体感 10.9 → 今天较冷）",
+    );
     assert.equal(timers.active(10 * 60 * 1000).length, 1, "默认 10 分钟刷新定时器");
 
     widget.listenerEvents[0].callback({ type: "click" });

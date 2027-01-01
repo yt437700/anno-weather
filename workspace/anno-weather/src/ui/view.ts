@@ -10,7 +10,13 @@
  * 只包含真实数据或明确的缺失占位（null → 「—」），不编造数值与评价。
  */
 
-import { primaryPollutantOf, uvLevelOf, weatherCodeText } from "../weather/codes";
+import {
+  kmhToBeaufort,
+  primaryPollutantOf,
+  uvLevelOf,
+  weatherCodeText,
+  windDirectionText,
+} from "../weather/codes";
 import { DEFAULT_LOCATION } from "../weather/client";
 import { analyzeWeather, fmtNumber, fmtTemp, type WeatherAnalysis } from "../weather/analysis";
 import {
@@ -112,6 +118,38 @@ export interface TodayFactsView {
   cloudText: string;
 }
 
+/** 首屏大字报（叠在校园情景左上，只写客观事实） */
+export interface HeadlineView {
+  /** 天气现象（如「多云」；无数据时为「加载中」/「暂不可用」） */
+  pill: string;
+  /** 实时气温数字（如「17」；缺失为「—」） */
+  tempText: string;
+  /** 最高 / 最低（如「最高 17° 最低 14°」；缺失为「—」） */
+  rangeText: string;
+}
+
+/** 首屏主卡（Liquid Glass）：降水 + 四项核心客观指标 + 状态注记 */
+export interface MainCardView {
+  /** 未来 6 小时降水概率最高（如「70%」；缺失为「—」） */
+  precipProbText: string;
+  /** 预计降水量（未来 6 小时累计，如「预计降水量 1.9 mm」；缺失为「预计降水量 —」） */
+  precipSumText: string;
+  feelsText: string;
+  feelsSub: string;
+  /** 风力等级（如「4 级」；缺失为「—」） */
+  windText: string;
+  /** 风向 + 阵风（如「东南风 · 阵风 6 级」；缺失为「—」） */
+  windSub: string;
+  /** 空气质量等级 + AQI（如「优 44」；缺失为「—」） */
+  airText: string;
+  airSub: string;
+  /** 相对湿度（如「60%」；缺失为「—」） */
+  humidityText: string;
+  humiditySub: string;
+  /** 状态注记：缓存 / 数据不完整 / 加载中 / 暂不可用；正常实时数据时为空串 */
+  note: string;
+}
+
 export interface WeatherView {
   /** 状态版本号（与 WeatherState.revision 一致） */
   revision: number;
@@ -129,12 +167,9 @@ export interface WeatherView {
   widgetHints: string[];
   /** 浮窗右上角状态徽标（例如「缓存」）；空字符串不显示任何徽标 */
   widgetBadge: string;
-  // 主天气卡
-  heroIcon: WeatherIconKind;
-  heroTempText: string;
-  heroPill: string;
-  heroMeta: string;
-  heroSummaryHtml: string;
+  // 首屏：大字报（叠在校园情景左上）+ 主卡
+  headline: HeadlineView;
+  mainCard: MainCardView;
   /** 校园情景状态（天气档位 + 昼夜），只按时间段变化 */
   scene: SceneState;
   // 提醒卡
@@ -558,20 +593,93 @@ function alertCardOf(
   };
 }
 
-function summaryHtml(state: WeatherState, analysis: WeatherAnalysis | null): string {
-  if (state.snapshot && state.phase === "error") {
-    return "显示缓存数据，<br>可能不是最新天气。";
+function headlineOf(snapshot: WeatherSnapshot): HeadlineView {
+  const today = snapshot.daily.length > 0 ? snapshot.daily[0] : null;
+  return {
+    pill: snapshot.text,
+    tempText: fmtNumber(snapshot.temperature),
+    rangeText: `最高 ${fmtTemp(today ? today.max : null)} 最低 ${fmtTemp(today ? today.min : null)}`,
+  };
+}
+
+function emptyHeadline(unavailable: boolean): HeadlineView {
+  return {
+    pill: unavailable ? "暂不可用" : "加载中",
+    tempText: "—",
+    rangeText: "最高 — 最低 —",
+  };
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * 首屏主卡：降水（未来 6 小时最高概率 + 未来 6 小时预计降水量）+ 四项客观指标。
+ * 全部取自 snapshot 的真实数值；缺失一律「—」，不编造。
+ */
+function mainCardOf(
+  state: WeatherState,
+  snapshot: WeatherSnapshot,
+  analysis: WeatherAnalysis,
+): MainCardView {
+  const hours = snapshot.hourly.slice(0, 6);
+  const probabilities = hours
+    .map((point) => finiteOrNull(point.precipProbability))
+    .filter((value): value is number => value !== null);
+  const probMax = probabilities.length > 0 ? Math.max(...probabilities) : null;
+  const precipMm = hours
+    .map((point) => finiteOrNull(point.precipMm))
+    .filter((value): value is number => value !== null);
+  const precipSum = precipMm.length > 0 ? precipMm.reduce((sum, value) => sum + value, 0) : null;
+
+  const temperature = finiteOrNull(snapshot.temperature);
+  const feels = finiteOrNull(snapshot.apparentTemperature);
+  const windLevel = kmhToBeaufort(snapshot.windKmh);
+  const gustLevel = kmhToBeaufort(snapshot.windGustKmh);
+  const windParts: string[] = [];
+  if (finiteOrNull(snapshot.windDirectionDeg) !== null) {
+    windParts.push(windDirectionText(snapshot.windDirectionDeg));
   }
-  if (state.snapshot && state.stale) {
-    return "显示缓存数据，<br>可能不是最新天气。";
+  if (gustLevel !== null) windParts.push(`阵风 ${gustLevel} 级`);
+
+  let note = "";
+  if (state.source === "cache" || state.phase === "error" || state.stale) {
+    note = "显示缓存数据，可能不是最新天气。";
+  } else if (!analysis.complete) {
+    const missing = analysis.missing.length > 0 ? `：缺少 ${analysis.missing.join("、")}` : "";
+    note = `数据不完整${missing}`;
   }
-  if (!analysis) {
-    if (state.phase === "error") return "天气数据暂不可用，<br>请稍后重试。";
-    return "正在获取天气数据…";
-  }
-  const top = escapeHtml(analysis.summaryTop);
-  if (!analysis.complete) return `${top}，<br>数据不完整`;
-  return `${top}，<br>${escapeHtml(analysis.summaryBottom)}`;
+
+  return {
+    precipProbText: probMax === null ? "—" : `${Math.round(probMax)}%`,
+    precipSumText: precipSum === null ? "预计降水量 —" : `预计降水量 ${precipSum.toFixed(1)} mm`,
+    feelsText: fmtTemp(feels),
+    feelsSub: `实际 ${fmtTemp(temperature)}`,
+    windText: windLevel === null ? "—" : `${windLevel} 级`,
+    windSub: windParts.length > 0 ? windParts.join(" · ") : "—",
+    airText: snapshot.air ? `${snapshot.air.category} ${fmtNumber(snapshot.air.aqi)}` : "—",
+    airSub: snapshot.air ? "国标 HJ 633" : "暂无数据",
+    humidityText: snapshot.humidity === null ? "—" : `${fmtNumber(snapshot.humidity)}%`,
+    humiditySub: "相对湿度",
+    note,
+  };
+}
+
+function emptyMainCard(unavailable: boolean): MainCardView {
+  return {
+    precipProbText: "—",
+    precipSumText: "预计降水量 —",
+    feelsText: "—",
+    feelsSub: "实际 —",
+    windText: "—",
+    windSub: "—",
+    airText: "—",
+    airSub: "暂无数据",
+    humidityText: "—",
+    humiditySub: "相对湿度",
+    note: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
+  };
 }
 
 /** 主入口：把天气状态 + 设置转成界面文本 */
@@ -596,13 +704,8 @@ export function buildWeatherView(
       widgetDesc: unavailable ? "天气暂不可用" : "加载中",
       widgetHints: [],
       widgetBadge: "",
-      heroIcon: "unknown",
-      heroTempText: "—",
-      heroPill: unavailable ? "暂不可用" : "加载中",
-      heroMeta: "体感 — · 最高 — · 最低 —",
-      heroSummaryHtml: unavailable
-        ? "天气数据暂不可用，<br>请稍后重试。"
-        : "正在获取天气数据…",
+      headline: emptyHeadline(unavailable),
+      mainCard: emptyMainCard(unavailable),
       scene: resolveSceneState(null),
       alertCountText: "—",
       alertText: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
@@ -622,7 +725,6 @@ export function buildWeatherView(
     };
   }
 
-  const today = snapshot.daily.length > 0 ? snapshot.daily[0] : null;
   const fromCache = state.source === "cache";
   const alertCard = alertCardOf(state, analysis);
 
@@ -635,13 +737,8 @@ export function buildWeatherView(
     widgetDesc: shortWeatherText(snapshot.icon),
     widgetHints: settings.widgetReminders ? widgetHintsForSnapshot(snapshot) : [],
     widgetBadge: fromCache ? "缓存" : "",
-    heroIcon: snapshot.icon,
-    heroTempText: fmtNumber(snapshot.temperature),
-    heroPill: snapshot.text,
-    heroMeta:
-      `体感 ${fmtTemp(snapshot.apparentTemperature)} · ` +
-      `最高 ${fmtTemp(today ? today.max : null)} · 最低 ${fmtTemp(today ? today.min : null)}`,
-    heroSummaryHtml: summaryHtml(state, analysis),
+    headline: headlineOf(snapshot),
+    mainCard: mainCardOf(state, snapshot, analysis),
     scene: resolveSceneState(snapshot),
     alertCountText: alertCard.countText,
     alertText: alertCard.text,

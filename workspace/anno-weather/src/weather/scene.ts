@@ -11,6 +11,7 @@
  * 天气档位由 WMO weather_code 分桶；code 缺失时退回快照里的 icon；
  * 当前小时降水量只用于在「小雨 → 大雨」之间升档，不改变雷雨 / 雪 / 雾。
  */
+import { sunPositionAt } from "./sun";
 import type { WeatherIconKind, WeatherSnapshot } from "./types";
 
 /** 情景天气档位（与 src/ui/scene.ts 的 data-wx 选择器一一对应） */
@@ -26,10 +27,35 @@ export type SceneWeather =
   | "snow"
   | "unknown";
 
+/** 情景里太阳的位置（由真实太阳高度角 / 时角映射到 713×480 容器，单位 %） */
+export interface SceneSun {
+  xPct: number;
+  yPct: number;
+  elevationDeg: number;
+  azimuthDeg: number;
+}
+
 export interface SceneState {
   weather: SceneWeather;
   /** 是否夜间（由观测时刻的本地小时判断：<6 或 ≥19） */
   night: boolean;
+  /** 太阳在情景容器里的位置；夜间 / 太阳在地平线下 / 不在朝西画面视野内 / 时间解析失败时为 null */
+  sun: SceneSun | null;
+}
+
+/** 由快照观测时间与地点计算情景太阳位置（真实天文位置 → 容器百分比坐标） */
+function sceneSunOf(snapshot: WeatherSnapshot): SceneSun | null {
+  const loc = snapshot.location;
+  if (!loc) return null;
+  const pos = sunPositionAt(snapshot.observedAt, loc.latitude, loc.longitude, loc.timezone);
+  // 只在地平线以上且落在画面视野内（朝西视角）时显示太阳
+  if (!pos || !pos.inView) return null;
+  return {
+    xPct: pos.xPct,
+    yPct: pos.yPct,
+    elevationDeg: pos.elevationDeg,
+    azimuthDeg: pos.azimuthDeg,
+  };
 }
 
 /** 升档阈值（mm/h，草案；只作用于 drizzle / rain 两档） */
@@ -88,7 +114,7 @@ const WEATHER_FROM_ICON: Record<WeatherIconKind, SceneWeather> = {
  *   3) 昼夜由 observedAt 的本地小时判断，解析失败按白天处理。
  */
 export function resolveSceneState(snapshot: WeatherSnapshot | null): SceneState {
-  if (!snapshot) return { weather: "unknown", night: false };
+  if (!snapshot) return { weather: "unknown", night: false, sun: null };
 
   let weather: SceneWeather =
     snapshot.code !== null ? sceneWeatherFromCode(snapshot.code) : WEATHER_FROM_ICON[snapshot.icon];
@@ -105,5 +131,5 @@ export function resolveSceneState(snapshot: WeatherSnapshot | null): SceneState 
   const hour = hourOfObservedAt(snapshot.observedAt);
   const night = hour !== null && isNightHour(hour);
 
-  return { weather, night };
+  return { weather, night, sun: sceneSunOf(snapshot) };
 }

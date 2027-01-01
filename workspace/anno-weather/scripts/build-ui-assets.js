@@ -184,6 +184,29 @@ function renameFontFamilies(css) {
     .replace(/"Noto Sans SC"/g, '"AnnoWeather Noto Sans SC"');
 }
 
+/**
+ * 宽度断点 zoom（配合 #anno-weather-ui-host）。
+ * 画布宽 749（见 buildCss 里 SCOPED_ROOT width），宿主 Modal 最大宽度 100vw - 32px、
+ * 内容区再左右各 16px padding → 可用宽 = 视口宽 - 64。
+ * 每 10px 一档（max-width 812 → 262），每档 zoom 按「该档最窄视口」(档界 - 9) 计算：
+ *   floor((minViewport - 64 - 4) / 749 × 100) / 100
+ * 4px 为取整 + 边框余量。这样档内任意视口宽度都不横向溢出（旧的 4 档在档内偏窄处会溢出）。
+ */
+function buildZoomRules() {
+  const STEP = 10;
+  const CHROME_W = 64;
+  const SAFETY = 4;
+  const CANVAS_W = 749;
+  let out = "";
+  for (let maxW = 812; maxW >= 262; maxW -= STEP) {
+    const minW = maxW - STEP + 1;
+    const zoom = Math.floor(((minW - CHROME_W - SAFETY) / CANVAS_W) * 100) / 100;
+    if (zoom <= 0 || zoom >= 1) continue;
+    out += `@media (max-width: ${maxW}px) { #anno-weather-ui-host { zoom: ${zoom.toFixed(2)}; } }\n`;
+  }
+  return out;
+}
+
 function buildCss(rawCss) {
   let css = inlineFontUrls(rawCss);
   css = scopeCss(css);
@@ -202,11 +225,9 @@ function buildCss(rawCss) {
     // 写法）。伪元素上直接命中的 !important 会压过元素继承的字体，因此这里对 ::before 再声明一次。
     `${SCOPED_ROOT} .bi::before { font-family: "AnnoWeather Bootstrap Icons" !important; }\n` +
     // 小窗口适配：宿主 Modal 的 max-width 是 calc(100vw - 32px)，768 宽窗口下内容区只有 704px，
-    // 装不下 749px 画布。用 CSS zoom 按断点整体缩放（不改负责人 HTML 的任何尺寸/布局）。
-    "@media (max-width: 812px) { #anno-weather-ui-host { zoom: 0.94; } }\n" +
-    "@media (max-width: 760px) { #anno-weather-ui-host { zoom: 0.88; } }\n" +
-    "@media (max-width: 700px) { #anno-weather-ui-host { zoom: 0.82; } }\n" +
-    "@media (max-width: 640px) { #anno-weather-ui-host { zoom: 0.76; } }\n";
+    // 装不下 749px 画布。用 CSS zoom 按宽度断点整体缩放（不改负责人 HTML 的任何尺寸/布局）。
+    // 断点与档位由 buildZoomRules() 按「该档最窄视口」逐档算出（见函数说明）。
+    buildZoomRules();
   return css;
 }
 

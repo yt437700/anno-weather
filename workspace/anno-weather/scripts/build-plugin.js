@@ -199,6 +199,13 @@ function main() {
     "生成 ui 资源模块（ui/ → src/ui/generated.ts）",
   );
 
+  // 2b) 正式校园 SVG 母版 → src/ui/campus-sunny.generated.ts（机械转写；失败立即停）
+  runNodeScript(
+    path.join(PROJECT_ROOT, "scripts", "build-campus-scene.js"),
+    [],
+    "生成校园情景资源模块（assets/campus-sunny.svg → src/ui/campus-sunny.generated.ts）",
+  );
+
   // 3) tsc：使用工程内已有 TypeScript（不引入额外工具链）
   const tsc = path.join(PROJECT_ROOT, "node_modules", "typescript", "bin", "tsc");
   if (!fs.existsSync(tsc)) fail("找不到工程内的 TypeScript：" + tsc + "（先执行 npm install）");
