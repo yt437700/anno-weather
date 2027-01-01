@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # Anno Plugin DevKit 插件编译脚本（Linux / macOS）
 # ----------------------------------------------------------------------------
-# 用套件自带的 TypeScript 编译器编译一个插件工程（无需 npm install）：
+# 用套件自带的 TypeScript 编译器编译一个插件工程；缺失时回退到插件工程的
+# 本地 TypeScript；插件工程若提供 package.json build，也会优先执行项目构建。
 #   ./scripts/build-plugin.sh <插件工程目录>
-#
-# 约定：<插件工程目录> 里有 tsconfig.json（module: commonjs）与 sdk/index.d.ts，
-# 产物默认在 <插件工程目录>/dist/main.js。SDK 模板与示例已满足该约定：
-#   cp -r sdk/templates/basic ../my-plugin && ./scripts/build-plugin.sh ../my-plugin
 # ----------------------------------------------------------------------------
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TSC="$HERE/tools/typescript/bin/tsc"
 PROJECT="${1:-}"
 
 if [ -z "$PROJECT" ]; then
@@ -27,19 +23,41 @@ if [ ! -f "$PROJECT/tsconfig.json" ]; then
   echo "[devkit] $PROJECT 缺少 tsconfig.json（可参考 sdk/templates/basic/tsconfig.json）" >&2
   exit 2
 fi
-if [ ! -f "$TSC" ]; then
-  echo "[devkit] 套件缺少自带 TypeScript: $TSC" >&2
-  exit 2
-fi
+
+PROJECT="$(cd "$PROJECT" && pwd)"
 
 cd "$PROJECT"
 echo "[devkit] 编译插件工程: $PROJECT"
-node "$TSC" -p tsconfig.json
 
-if [ -f "dist/main.js" ]; then
-  echo "[devkit] 产物: $PROJECT/dist/main.js"
-  echo "[devkit] 下一步: mkdir -p <kit>/workspace/plugins/<插件ID> && cp dist/main.js <kit>/workspace/plugins/<插件ID>/main.js"
+if [ -f "package.json" ] && node -e 'const p=require("./package.json"); process.exit(p.scripts && p.scripts.build ? 0 : 1)' 2>/dev/null; then
+  echo "[devkit] 检测到 package.json build，执行项目构建"
+  npm run build
 else
-  echo "[devkit] 编译完成，但未找到 dist/main.js；请检查 tsconfig.json 的 outDir" >&2
+  TSC="$HERE/tools/typescript/bin/tsc"
+  if [ ! -f "$TSC" ]; then
+    TSC="$PROJECT/node_modules/typescript/bin/tsc"
+  fi
+  if [ ! -f "$TSC" ]; then
+    TSC="$(command -v tsc 2>/dev/null || true)"
+  fi
+  if [ -z "$TSC" ] || [ ! -f "$TSC" ]; then
+    echo "[devkit] 找不到 TypeScript 编译器：请运行 npm install 或补齐 $HERE/tools/typescript/bin/tsc" >&2
+    exit 2
+  fi
+  echo "[devkit] 使用 TypeScript 编译器: $TSC"
+  node "$TSC" -p tsconfig.json
+fi
+
+OUT_DIR="$(node -e 'const fs=require("fs"); const s=fs.readFileSync("tsconfig.json","utf8").replace(/\/\/.*$/gm,"").replace(/\/\*[\\s\\S]*?\*\//g,""); const m=s.match(/"outDir"\s*:\s*"([^"]+)"/); process.stdout.write(m ? m[1] : "dist")' 2>/dev/null || echo dist)"
+if [[ "$OUT_DIR" = /* ]]; then
+  MAIN="$OUT_DIR/main.js"
+else
+  MAIN="$PROJECT/$OUT_DIR/main.js"
+fi
+
+if [ -f "$MAIN" ]; then
+  echo "[devkit] 产物: $MAIN"
+else
+  echo "[devkit] 编译完成，但未找到入口产物 main.js；请检查 tsconfig.json 的 outDir" >&2
   exit 1
 fi

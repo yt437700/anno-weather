@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "channel": "dev",
+  "dataDir": "../../data",
+  "externalPluginsDir": "../../workspace/plugins",
+  "generatedAt": "2027-01-01T07:01:04Z",
+  "generator": "anno-plugin-devkit/scripts/write-runtime-config.sh"
+}
