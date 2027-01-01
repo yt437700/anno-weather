@@ -143,3 +143,22 @@
 
 - 未提交 Git，等待人工验收。
 - 修改文件清单见 `git status`；`ui/`、`src/weather/**`、Modal、SDK / DevKit / 原程序均未改。
+
+## 8. 2026-12-31 尺寸规范定稿（固定 240×64）
+
+> 变更：宽度由 `max-content`（内容自适应，实测约 170px）改为**定值 240px**；高度 64px 不变；
+> 删除不再需要的 `.aw-slide--sizer` 隐藏测量层（宽不再由内容决定）；内容仍居中。
+> 依据与跨尺寸实测见 `docs/20-2026-12-31-多尺寸实测与浮窗尺寸规范.md`。
+
+| 项 | 规范值 | 出处（`src/ui/widget.ts`） |
+|---|---|---|
+| 宽 × 高 | **240 × 64** | `WIDGET_WIDTH = 240`、`WIDGET_HEIGHT = 64` |
+| 定位 | `position: fixed; top: 12px; right: 14px; left: auto` | `WIDGET_CSS` |
+| 右侧已有 `#cr-bar`（240×68） | 顺延 `top: 110px` | `body:has(#cr-bar) #anno-weather-widget` |
+| 窄屏 ≤ 520px | `right: 10px`、`max-width: calc(100vw - 20px)`；有 `#cr-bar` 时 `top: 88px` | `@media (max-width: 520px)` |
+| 极窄下的宽度上限 | `max-width: min(240px, calc(100vw - 28px))` | 根规则 |
+| 外观 | 圆角 18px、`padding: 8px 16px`、1px 边框 | 根规则 |
+| 长文本 | 单行、`text-overflow: ellipsis`、不撑开卡片 | `.aw-desc` / `.aw-reminder-text` |
+
+- 与 `#cr-bar` 同宽（240）后，公告栏右上角两块的左右边缘对齐，不再随轮播内容宽度浮动。
+- 测试：`tests/weather-plugin.test.js` 断言 `WIDGET_WIDTH/WIDGET_HEIGHT` 与上面各值；`weather-plugin` 15/15 通过。
