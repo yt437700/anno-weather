@@ -22,7 +22,12 @@ export const TODAY_FACTS_MARKUP = `<section class="awu-facts" aria-label="今日
 export function withTodayFacts(ownerHtml: string): string {
   const marker = '<div class="footer-cap"';
   const index = ownerHtml.indexOf(marker);
-  if (index >= 0) return ownerHtml.slice(0, index) + TODAY_FACTS_MARKUP + ownerHtml.slice(index);
+  if (index >= 0) {
+    // 页面主体已被 .awu-scroll 包裹时，指标条要插在滚动容器内部（闭合标签之前）
+    const close = ownerHtml.lastIndexOf("</div></div>", index);
+    const insertAt = close >= 0 ? close : index;
+    return ownerHtml.slice(0, insertAt) + TODAY_FACTS_MARKUP + ownerHtml.slice(insertAt);
+  }
   const mainEnd = ownerHtml.lastIndexOf("</main>");
   if (mainEnd >= 0) return ownerHtml.slice(0, mainEnd) + TODAY_FACTS_MARKUP + ownerHtml.slice(mainEnd);
   return ownerHtml + TODAY_FACTS_MARKUP;

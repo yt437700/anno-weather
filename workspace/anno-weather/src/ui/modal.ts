@@ -516,7 +516,9 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     await container.clear();
 
     const styleEl = await container.createElement("style");
-    await styleEl.setTextContent(WEATHER_UI_CSS + MODAL_SCROLL_CSS + PAGES_CSS);
+    await styleEl.setTextContent(
+      WEATHER_UI_CSS + PAGES_CSS + SCENE_CSS + FACTS_CSS + FIRST_SCREEN_CSS + MODAL_SCROLL_CSS,
+    );
     await container.appendChild(styleEl);
 
     const hostEl = await container.createElement("div");
