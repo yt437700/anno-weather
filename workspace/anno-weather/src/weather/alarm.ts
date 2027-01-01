@@ -4,7 +4,7 @@
  * 移植自 class-rain 的 alarm.ts（同一套「三道关」，见 docs/handoff/team-audience-research.md）：
  *   1) 发布单位是本地台（海口市 / 美兰区 / 海南省气象台）；
  *   2) 现象与在校学生有关（海上类挡掉，台风例外）；
- *   3) 正文影响范围覆盖本校（正文点名海口或美兰；只提别的市县 / 只提高速路段 → 丢）。
+ *   3) 正文影响范围覆盖所在地（正文点名海口或美兰；只提别的市县 / 只提高速路段 → 丢）。
  * 第 3 道关缺正文时不能算通过：标 `scope: "unverified"`（页面会写明「范围未核实」）。
  *
  * 口径：**官方预警只原样转述**（标题 = 发布台站 + 预警名 + 发布时间），不追加行动指令。
@@ -113,7 +113,7 @@ export function alarmSplit(title: string): [issuer: string, signal: string] {
   return [m[1].trim(), m[2].trim()];
 }
 
-/** 影响范围是否覆盖本校（海口 / 美兰）；正文缺省时按发布单位判断 */
+/** 影响范围是否覆盖插件所在地（海口 / 美兰）；正文缺省时按发布单位判断 */
 export function scopeOk(issuer: string, body: string, signal: string): boolean {
   const city = ALARM_CITY;
   const district = ALARM_DISTRICT;

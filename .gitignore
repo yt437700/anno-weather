@@ -29,3 +29,8 @@ docs/screenshots/
 
 # 运行程序
 runtime/anno/
+
+# 维护者资源原则（HANDOFF.md 2027-01-01）：大型位图 / 描摹素材不入库（本地保留作历史证据）
+docs/preview-v3/
+docs/handoff/campus-sunny-svg/
+workspace/anno-weather/assets/campus-sunny.svg

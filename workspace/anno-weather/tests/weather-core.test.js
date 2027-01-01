@@ -1010,8 +1010,11 @@ test("情景：code 缺失退回 icon；昼 / 夜由观测时刻决定", () => {
   const dayState = resolveSceneState(day);
   assert.equal(dayState.weather, "partly");
   assert.equal(dayState.night, false);
-  // 冬季 14:00 太阳方位约 205°，偏出朝西画面（视野 ±55°），太阳位置为 null
-  assert.equal(dayState.sun, null);
+  // 冬季 14:00 太阳方位约 205°，落在朝南画面（视野 ±55°）内，太阳位置有效
+  assert.ok(
+    dayState.sun && dayState.sun.azimuthDeg > 150 && dayState.sun.azimuthDeg < 210,
+    "冬季 14:00 太阳应在朝南画面内（方位约 205°）",
+  );
 
   const night = sceneSnapshot({ code: 0, observedAt: "2026-12-27T22:00" });
   const nightState = resolveSceneState(night);
@@ -1063,55 +1066,67 @@ test("真实太阳位置：海口冬至 / 夏至 / 分日的正午高度角与�
   assert.equal(sun.sunPositionAt("2026-12-31T12:00", NaN, LON, TZ), null);
 });
 
-test("真实太阳位置 → 朝西情景坐标：下午太阳在画面内（左→右）、上午与正午在画面外", () => {
+test("真实太阳位置 → 朝南情景坐标：上午偏左、正午居中、下午偏右并逐渐出画", () => {
   const sun = artifactModule("weather/sun.js");
   const LAT = 20.0309;
   const LON = 110.3667;
   const TZ = "Asia/Shanghai";
 
-  // 画稿视角朝西（球场在东、教学楼在西，见 docs/19 核验）：上午太阳在身后、正午在正南偏出画面
-  assert.equal(sun.SUN_VIEW_AZIMUTH_DEG, 270);
-  const morning = sun.sunPositionAt("2026-12-31T09:00", LAT, LON, TZ);
+  // 朝南视野（方位角 180°，半视场 55°，通用口径）：上午东南偏左、正午正南居中、下午西南偏右
+  assert.equal(sun.SUN_VIEW_AZIMUTH_DEG, 180);
+  const morning = sun.sunPositionAt("2026-12-31T09:30", LAT, LON, TZ);
   const noon = sun.sunPositionAt("2026-12-31T12:39", LAT, LON, TZ);
   assert.equal(morning.up, true);
-  assert.equal(morning.inView, false, "上午太阳在身后（方位 ≈126°），不应入画");
-  assert.equal(noon.inView, false, "冬季正午太阳在正南（≈180°），偏出朝西画面");
+  assert.equal(morning.inView, true, "上午太阳在东南（≈132°），应入画");
+  assert.ok(morning.xPct < 50, `上午太阳应在左半幅：${morning.xPct}`);
+  assert.equal(noon.inView, true, "冬季正午太阳在正南（≈180°），应入画");
+  assert.ok(Math.abs(noon.xPct - 50) < 4, `正午太阳应接近画面中央：${noon.xPct}`);
 
-  // 下午：15:30 / 16:30 / 17:50 依次入画，方位角从 ≈226° 增到 ≈244°（靠向正西），x 从左向右移动
-  const p1 = sun.sunPositionAt("2026-12-31T15:30", LAT, LON, TZ);
-  const p2 = sun.sunPositionAt("2026-12-31T16:30", LAT, LON, TZ);
-  const p3 = sun.sunPositionAt("2026-12-31T17:50", LAT, LON, TZ);
+  // 下午：14:30 / 15:15 / 15:45 方位角从 ≈211° 增到 ≈230°（靠向正西），x 自左向右移动
+  const p1 = sun.sunPositionAt("2026-12-31T14:30", LAT, LON, TZ);
+  const p2 = sun.sunPositionAt("2026-12-31T15:15", LAT, LON, TZ);
+  const p3 = sun.sunPositionAt("2026-12-31T15:45", LAT, LON, TZ);
   for (const p of [p1, p2, p3]) {
     assert.equal(p.inView, true);
-    assert.ok(p.azimuthDeg > 180 && p.azimuthDeg < 270, `下午方位角应在西南：${p.azimuthDeg}`);
-    assert.ok(p.xPct > 5 && p.xPct < 50, `下午太阳应在左半幅：${p.xPct}`);
+    assert.ok(p.azimuthDeg > 180 && p.azimuthDeg < 240, `下午方位角应在西南：${p.azimuthDeg}`);
+    assert.ok(p.xPct > 50, `下午太阳应在右半幅：${p.xPct}`);
   }
   assert.ok(p1.xPct < p2.xPct && p2.xPct < p3.xPct, "日落前应自左向右移动");
   assert.ok(p1.yPct < p3.yPct, "越接近日落位置越低");
-  // 高度角越高越靠上：夏至下午 15:00（约 57°）高于冬至 15:30（约 30°）
-  const summerAfternoon = sun.sunPositionAt("2026-06-21T15:00", LAT, LON, TZ);
-  assert.equal(summerAfternoon.inView, true);
-  assert.ok(summerAfternoon.yPct < p1.yPct);
 
-  // 夏至日落偏西北（≈291°）→ 在画面右半幅
+  // 冬季 16:30 方位 ≈240°，Δaz≈60° 超出 55° 半视场 → 出画
+  const late = sun.sunPositionAt("2026-12-31T16:30", LAT, LON, TZ);
+  assert.equal(late.inView, false, "冬季傍晚太阳偏西超出半视场，应出画");
+
+  // 海口纬度（20°N）低于北回归线：夏至正午太阳在正北（方位 ≈0°，直射点在海口以北），朝南视野外
+  const summerNoon = sun.sunPositionAt("2026-06-21T12:30", LAT, LON, TZ);
+  assert.equal(summerNoon.inView, false, "夏至正午太阳在正北，朝南画面外");
+  assert.ok(summerNoon.elevationDeg > 80, `夏至正午接近天顶：${summerNoon.elevationDeg}`);
+
+  // 夏至日落偏西北（≈291°）→ Δaz≈111° 出画（朝南视野看不到西北落日）
   const summerSunset = sun.sunPositionAt("2026-06-21T18:30", LAT, LON, TZ);
-  assert.equal(summerSunset.inView, true);
-  assert.ok(summerSunset.xPct > 50, `夏至傍晚太阳应在右半幅：${summerSunset.xPct}`);
+  assert.equal(summerSunset.inView, false, "夏至西北落日在朝南视野之外");
 });
 
-test("情景：WeatherView.scene.sun 只在下午且入画时给出位置；上午 / 夜间为 null", () => {
+test("情景：WeatherView.scene.sun 在太阳入画时给出位置；出画 / 夜间为 null", () => {
   const afternoon = buildWeatherView(
     readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T15:30" })),
   );
   assert.ok(afternoon.scene.sun, "下午应给出太阳位置");
-  assert.ok(afternoon.scene.sun.azimuthDeg > 180 && afternoon.scene.sun.azimuthDeg < 270);
-  assert.ok(afternoon.scene.sun.xPct > 5 && afternoon.scene.sun.xPct < 50);
+  assert.ok(afternoon.scene.sun.azimuthDeg > 180 && afternoon.scene.sun.azimuthDeg < 240);
+  assert.ok(afternoon.scene.sun.xPct > 50);
   assert.ok(afternoon.scene.sun.yPct > 1.6 && afternoon.scene.sun.yPct < 31.3);
 
   const morning = buildWeatherView(
-    readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T09:00" })),
+    readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T09:30" })),
   );
-  assert.equal(morning.scene.sun, null, "上午太阳在身后，不入画");
+  assert.ok(morning.scene.sun, "上午太阳在东南，朝南画面内应给出位置");
+  assert.ok(morning.scene.sun.xPct < 50, "上午太阳应在左半幅");
+
+  const late = buildWeatherView(
+    readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T16:30" })),
+  );
+  assert.equal(late.scene.sun, null, "冬季傍晚太阳偏西超出半视场，不入画");
 
   const night = buildWeatherView(
     readyStateOf(sceneSnapshot({ code: 0, observedAt: "2026-12-31T21:00" })),
@@ -1129,40 +1144,17 @@ test("情景：WeatherView.scene.sun 只在下午且入画时给出位置；上�
   assert.equal(empty.scene.sun, null);
 });
 
-test("情景：SCENE_MARKUP 接入正式四中校园 SVG（图层契约 / 无烘焙天空 / 大字报）", () => {
-  // 正式素材的 10 个校园图层组（campus-sunny，已加 campus- 前缀）
-  for (const id of [
-    "campus-ground",
-    "campus-clock-tower",
-    "campus-left-building",
-    "campus-right-building",
-    "campus-relief-walls",
-    "campus-school-entrance",
-    "campus-vegetation",
-    "campus-running-track",
-    "campus-football-field",
-    "campus-weather-effects",
-  ]) {
-    assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes(`id="${id}"`), `缺少图层组 ${id}`);
+test("情景：SCENE_MARKUP 为纯 CSS 天气图层（无校园画稿 / 无学校地名 / 大字报）", () => {
+  // 维护者决定（HANDOFF.md 2027-01-01）：校园场景插画不纳入正式版本，
+  // 位图描摹资源与生成脚本已移除；情景只保留纯 CSS 天气图层。
+  for (const gone of ["awc-campus", "campus-", "<svg", "四中", "美兰", "bi-geo-alt", "hero__place"]) {
+    assert.ok(!sceneUi.SCENE_MARKUP.includes(gone), `SCENE_MARKUP 不应再含 ${gone}`);
   }
-  // 母版 1086×1448（3:4），按 slice 裁中部；根节点带插件侧类名与无障碍属性
-  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('viewBox="0 0 1086 1448"'));
-  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('preserveAspectRatio="xMidYMid slice"'));
-  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('class="awc-campus-svg"'));
-  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('aria-hidden="true"'));
-  assert.ok(sceneUi.CAMPUS_SCENE_SVG.includes('focusable="false"'));
-  // 不透明天空 / 描摹云 / 它们的 defs 已剔除（天空与云由 CSS 图层负责）
-  for (const gone of ['id="background"', 'id="clouds"', "clip-clouds", "sky-gradient"]) {
-    assert.ok(!sceneUi.CAMPUS_SCENE_SVG.includes(gone), `残留了 ${gone}`);
+  // 天气图层齐全（无前景画稿层）
+  for (const layer of ["awc-sky", "awc-stars", "awc-celestial", "awc-clouds", "awc-night", "awc-fog", "awc-rain", "awc-snow", "awc-flash"]) {
+    assert.ok(sceneUi.SCENE_MARKUP.includes(layer), `缺少天气图层 ${layer}`);
   }
-  // 母版在 relief-walls 里烘焙的原天空色块已剔除（换 CSS 天空后不再露边）
-  assert.ok(!sceneUi.CAMPUS_SCENE_SVG.includes('fill="#3FB6FD"'), "残留烘焙天空色块");
-  assert.ok(!sceneUi.CAMPUS_SCENE_SVG.includes('fill="#7ED5FC"'), "残留烘焙天空色块");
-  // 素材约束：纯矢量、无脚本 / 位图 / 滤镜 / 事件属性
-  for (const banned of [/<image\b/i, /<script\b/i, /<style\b/i, /<filter\b/i, /<foreignObject\b/i, /<text\b/i, /\son[a-z]+\s*=/i]) {
-    assert.ok(!banned.test(sceneUi.CAMPUS_SCENE_SVG), `CAMPUS_SCENE_SVG 含禁止内容 ${banned}`);
-  }
-  // 情景区块：根节点 + 气象图层 + 大字报（左上）；无旧窗灯 use
+  // 情景区块：根节点 + 大字报（左上）；无旧窗灯 use
   assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-scene"'));
   assert.ok(sceneUi.SCENE_MARKUP.includes('data-wx="unknown"'));
   assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__temp"'));
@@ -1170,6 +1162,10 @@ test("情景：SCENE_MARKUP 接入正式四中校园 SVG（图层契约 / 无烘
   assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__range"'));
   assert.ok(!sceneUi.SCENE_MARKUP.includes("awc-lights"));
   assert.ok(!sceneUi.SCENE_MARKUP.includes("campus-windows"));
+  // CSS 同步清理：无校园画稿样式与地点样式
+  assert.ok(!sceneUi.SCENE_CSS.includes("awc-campus"));
+  assert.ok(!sceneUi.SCENE_CSS.includes("hero__place"));
+  assert.ok(sceneUi.SCENE_CSS.includes(".awc-sun"));
   // Chromium 108 禁区：样式里不得出现这些新语法
   for (const banned of ["color-mix(", "oklch(", "lch(", "text-wrap:balance", "& {"]) {
     assert.ok(!sceneUi.SCENE_CSS.includes(banned), `SCENE_CSS 出现禁区语法 ${banned}`);
@@ -1177,15 +1173,15 @@ test("情景：SCENE_MARKUP 接入正式四中校园 SVG（图层契约 / 无烘
   assert.ok(sceneUi.SCENE_CSS.includes("prefers-reduced-motion"));
 });
 
-test("情景：withCampusScene 插在 <section class=\"hero\"> 之前且不改动 rest", () => {
+test("情景：withWeatherScene 插在 <section class=\"hero\"> 之前且不改动 rest", () => {
   const html = '<main class="weather-ui"><header class="topbar"></header><section class="hero"></section><div class="footer-cap"></div></main>';
-  const out = sceneUi.withCampusScene(html);
+  const out = sceneUi.withWeatherScene(html);
   const sceneAt = out.indexOf('class="awc-scene"');
   const heroAt = out.indexOf('<section class="hero"');
   assert.ok(sceneAt > -1 && heroAt > -1 && sceneAt < heroAt);
   assert.ok(out.endsWith('<section class="hero"></section><div class="footer-cap"></div></main>'));
   // 找不到锚点时原样返回
-  assert.equal(sceneUi.withCampusScene("<div></div>"), "<div></div>");
+  assert.equal(sceneUi.withWeatherScene("<div></div>"), "<div></div>");
 });
 
 // ---------------------------------------------------------------------------

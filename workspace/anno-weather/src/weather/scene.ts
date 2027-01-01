@@ -39,7 +39,7 @@ export interface SceneState {
   weather: SceneWeather;
   /** 是否夜间（由观测时刻的本地小时判断：<6 或 ≥19） */
   night: boolean;
-  /** 太阳在情景容器里的位置；夜间 / 太阳在地平线下 / 不在朝西画面视野内 / 时间解析失败时为 null */
+  /** 太阳在情景容器里的位置；夜间 / 太阳在地平线下 / 不在朝南画面视野内 / 时间解析失败时为 null */
   sun: SceneSun | null;
 }
 
@@ -48,7 +48,7 @@ function sceneSunOf(snapshot: WeatherSnapshot): SceneSun | null {
   const loc = snapshot.location;
   if (!loc) return null;
   const pos = sunPositionAt(snapshot.observedAt, loc.latitude, loc.longitude, loc.timezone);
-  // 只在地平线以上且落在画面视野内（朝西视角）时显示太阳
+  // 只在地平线以上且落在画面视野内（朝南视角）时显示太阳
   if (!pos || !pos.inView) return null;
   return {
     xPct: pos.xPct,

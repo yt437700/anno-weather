@@ -16,7 +16,7 @@
  *   - 所有字段只陈述客观事实（数值 / 等级 / 国标名），不出现任何行动结论。
  */
 
-import { withCampusScene } from "./scene";
+import { withWeatherScene } from "./scene";
 
 /** 首屏主卡（Liquid Glass）：唯一一张主卡，承载降水与四项核心客观指标 */
 export const MAIN_CARD_MARKUP: string =
@@ -64,11 +64,11 @@ function findHeroSection(html: string): { start: number; end: number } | null {
 }
 
 /**
- * 今日页首屏手术：插入情景（含大字报）→ 把负责人 `.hero` 卡替换为 Liquid Glass 主卡 →
+ * 今日页首屏手术：插入天气情景（含大字报）→ 把负责人 `.hero` 卡替换为 Liquid Glass 主卡 →
  * 在其后插入底边玻璃条。找不到 `.hero` 锚点时原样返回（不破坏负责人 HTML）。
  */
 export function withFirstScreen(ownerHtml: string): string {
-  let out = withCampusScene(ownerHtml);
+  let out = withWeatherScene(ownerHtml);
   const hero = findHeroSection(out);
   if (!hero) return out;
   out = out.slice(0, hero.start) + MAIN_CARD_MARKUP + DOCK_MARKUP + out.slice(hero.end);

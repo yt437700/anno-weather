@@ -5,14 +5,13 @@
   "description": "Anno 天气插件（第一版 Base）",
   "scripts": {
     "build:ui": "node scripts/build-ui-assets.js",
-    "build:campus": "node scripts/build-campus-scene.js",
     "build": "node scripts/build-plugin.js",
     "typecheck": "node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
     "pretest": "node scripts/build-plugin.js",
     "test": "node tests/weather-core.test.js && node tests/weather-plugin.test.js",
     "test:build-guard": "node scripts/build-guard-test.js",
     "verify:devkit": "node scripts/devkit-e2e.js",
-    "pretypecheck": "node scripts/build-ui-assets.js && node scripts/build-campus-scene.js",
+    "pretypecheck": "node scripts/build-ui-assets.js",
     "preview:today": "node scripts/preview-today.js",
     "preview:sizes": "node scripts/preview-sizes.js"
   },

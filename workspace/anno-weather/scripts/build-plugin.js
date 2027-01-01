@@ -114,15 +114,28 @@ function expectedModules() {
     .map((file) => path.relative(srcDir, file).replace(/\.ts$/, ".js"));
 }
 
+/**
+ * 产物完整性校验。校验失败（抛错）时先清空产物目录再退出：
+ * 避免残留半成品被 DevKit 扫描加载（维护者审查意见，HANDOFF.md 2027-01-01）。
+ */
 function verifyArtifact(artifactDir) {
+  try {
+    return verifyArtifactInner(artifactDir);
+  } catch (error) {
+    fs.rmSync(artifactDir, { recursive: true, force: true });
+    fail(error && error.message ? error.message : String(error));
+  }
+}
+
+function verifyArtifactInner(artifactDir) {
   const required = expectedModules();
   const missing = required.filter((rel) => !fs.existsSync(path.join(artifactDir, rel)));
-  if (missing.length > 0) fail("产物缺少编译结果：" + missing.join(", "));
-  if (!fs.existsSync(path.join(artifactDir, "main.js"))) fail("产物缺少入口 main.js（插件工程入口应为 src/main.ts）");
+  if (missing.length > 0) throw new Error("产物缺少编译结果：" + missing.join(", "));
+  if (!fs.existsSync(path.join(artifactDir, "main.js"))) throw new Error("产物缺少入口 main.js（插件工程入口应为 src/main.ts）");
 
   const files = listFiles(artifactDir);
   const tsFiles = files.filter((file) => file.endsWith(".ts"));
-  if (tsFiles.length > 0) fail("产物目录出现了 TypeScript 文件（原程序不会执行 .ts）：" + tsFiles.join(", "));
+  if (tsFiles.length > 0) throw new Error("产物目录出现了 TypeScript 文件（原程序不会执行 .ts）：" + tsFiles.join(", "));
 
   // 1) CommonJS 依赖闭包：产物内所有 require("./x") 都必须能在产物目录内解析
   const requirePattern = /require\(\s*(["'])(\.[^"']+)\1\s*\)/g;
@@ -133,10 +146,10 @@ function verifyArtifact(artifactDir) {
       const target = path.resolve(path.dirname(file), match[2]);
       const candidates = [target, target + ".js", path.join(target, "index.js")];
       if (!candidates.some((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile())) {
-        fail(`产物依赖缺失：${path.relative(artifactDir, file)} 需要 ${match[2]}`);
+        throw new Error(`产物依赖缺失：${path.relative(artifactDir, file)} 需要 ${match[2]}`);
       }
       if (!isInside(target, artifactDir)) {
-        fail(`产物依赖越界：${path.relative(artifactDir, file)} 需要 ${match[2]}`);
+        throw new Error(`产物依赖越界：${path.relative(artifactDir, file)} 需要 ${match[2]}`);
       }
     }
   }
@@ -145,10 +158,10 @@ function verifyArtifact(artifactDir) {
   for (const file of files.filter((f) => f.endsWith(".js"))) {
     const code = fs.readFileSync(file, "utf8");
     if (/require\(\s*["']@anno\/plugin-sdk["']\s*\)/.test(code)) {
-      fail(path.relative(artifactDir, file) + " 在运行期 require 了只有类型的 SDK 包");
+      throw new Error(path.relative(artifactDir, file) + " 在运行期 require 了只有类型的 SDK 包");
     }
     if (/require\(\s*["']electron["']\s*\)/.test(code)) {
-      fail(path.relative(artifactDir, file) + " 在运行期 require 了 electron（违反 SDK 边界）");
+      throw new Error(path.relative(artifactDir, file) + " 在运行期 require 了 electron（违反 SDK 边界）");
     }
   }
 
@@ -158,14 +171,14 @@ function verifyArtifact(artifactDir) {
   const html = String(generated.WEATHER_UI_HTML || "");
   const css = String(generated.WEATHER_UI_CSS || "");
   if (!html.includes('id="anno-weather-ui"') || !html.includes('class="weather-ui"')) {
-    fail("ui/generated.js 缺少负责人 HTML（应在构建期由 ui/index.html 生成）");
+    throw new Error("ui/generated.js 缺少负责人 HTML（应在构建期由 ui/index.html 生成）");
   }
   if (!css.includes(".anno-weather-ui") || !css.includes("@font-face")) {
-    fail("ui/generated.js 缺少负责人 CSS / @font-face（应在构建期由 ui/styles.css 生成）");
+    throw new Error("ui/generated.js 缺少负责人 CSS / @font-face（应在构建期由 ui/styles.css 生成）");
   }
   const fontFaces = (css.match(/data:font\/(?:ttf|woff2);base64,/g) || []).length;
   if (fontFaces < 5) {
-    fail("ui/generated.js 内联字体不完整（预期 5 个字体 data URL，实际 " + fontFaces + " 个）");
+    throw new Error("ui/generated.js 内联字体不完整（预期 5 个字体 data URL，实际 " + fontFaces + " 个）");
   }
 
   return { files, htmlLength: html.length, cssLength: css.length, fontFaces };
@@ -197,13 +210,6 @@ function main() {
     path.join(PROJECT_ROOT, "scripts", "build-ui-assets.js"),
     [],
     "生成 ui 资源模块（ui/ → src/ui/generated.ts）",
-  );
-
-  // 2b) 正式校园 SVG 母版 → src/ui/campus-sunny.generated.ts（机械转写；失败立即停）
-  runNodeScript(
-    path.join(PROJECT_ROOT, "scripts", "build-campus-scene.js"),
-    [],
-    "生成校园情景资源模块（assets/campus-sunny.svg → src/ui/campus-sunny.generated.ts）",
   );
 
   // 3) tsc：使用工程内已有 TypeScript（不引入额外工具链）
