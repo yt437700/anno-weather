@@ -117,6 +117,16 @@ export function buildAirQualityUrl(location: WeatherLocation): string {
 // 响应解析
 // ---------------------------------------------------------------------------
 
+function parseProbability(value: unknown): number | null {
+  const probability = toFiniteNumber(value);
+  return probability !== null && probability >= 0 && probability <= 100 ? probability : null;
+}
+
+function parseRainAmount(value: unknown): number | null {
+  const mm = toFiniteNumber(value);
+  return mm !== null && mm >= 0 ? mm : null;
+}
+
 function parseHourly(
   hourlyBlock: Record<string, unknown>,
   observedAt: string,
@@ -131,11 +141,18 @@ function parseHourly(
   // 从「当前观测小时」开始取（observedAt 形如 2026-12-27T02:30）
   // 第一个点在所有视图都标为「现在」，缺当前小时不能拿过去或未来的时段替代。
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:/.test(observedAt)) return [];
-  const start = times.indexOf(observedAt.slice(0, 13) + ":00");
+  const currentHour = observedAt.slice(0, 13) + ":00";
+  // 按当地时间字符串匹配。UTC 仅用于推进日历标签，不用于转换地点时区。
+  const currentLabelMs = Date.parse(currentHour + ":00Z");
+  if (!Number.isFinite(currentLabelMs)) return [];
+  const start = times.indexOf(currentHour);
   if (start < 0) return [];
 
   const points: HourlyPoint[] = [];
   for (let i = start; i < times.length && points.length < HOURLY_COUNT; i += 1) {
+    const expected = new Date(currentLabelMs + points.length * 3_600_000).toISOString().slice(0, 16);
+    // 遇到断档或乱序，保留已确认的连续前缀，其余由视图显示缺测。
+    if (times[i] !== expected) break;
     const code = toFiniteNumber(codes[i]);
     const codeInt = code === null ? null : Math.round(code);
     points.push({
@@ -146,8 +163,8 @@ function parseHourly(
       temperature: toFiniteNumber(temperatures[i]),
       code: codeInt,
       icon: weatherIconKind(codeInt),
-      precipProbability: toFiniteNumber(probs[i]),
-      precipMm: toFiniteNumber(precips[i]),
+      precipProbability: parseProbability(probs[i]),
+      precipMm: parseRainAmount(precips[i]),
     });
   }
   return points;
@@ -174,8 +191,8 @@ function parseDaily(dailyBlock: Record<string, unknown>): DailyPoint[] {
       icon: weatherIconKind(codeInt),
       max: toFiniteNumber(maxes[i]),
       min: toFiniteNumber(mins[i]),
-      precipSum: toFiniteNumber(sums[i]),
-      precipProbabilityMax: toFiniteNumber(probs[i]),
+      precipSum: parseRainAmount(sums[i]),
+      precipProbabilityMax: parseProbability(probs[i]),
       sunrise: sunrises[i] ? sunrises[i] : null,
       sunset: sunsets[i] ? sunsets[i] : null,
       uvIndexMax: toFiniteNumber(uvMaxes[i]),
@@ -237,7 +254,7 @@ export function parseForecast(
     if (snapshot.apparentTemperature === null) missing.push("体感温度");
     if (snapshot.humidity === null) missing.push("相对湿度");
     if (snapshot.windKmh === null) missing.push("风速");
-    if (snapshot.hourly.length === 0) missing.push("逐小时预报");
+    if (snapshot.hourly.length < HOURLY_COUNT) missing.push("逐小时预报");
     if (snapshot.daily.length === 0) missing.push("每日预报");
     snapshot.missing = missing;
     return snapshot;

@@ -1487,6 +1487,27 @@ test("预警响应中损坏的条目既不生成虚假预警，也不视为无�
   }
 });
 
+test("降水数值越界与跨日断档按缺测处理", () => {
+  const payload = forecastPayload();
+  payload.current.time = "2026-12-27T23:50";
+  payload.hourly.time = ["2026-12-27T23:00", "2026-12-28T00:00", "2026-12-28T01:00", "2026-12-28T03:00"];
+  payload.hourly.precipitation_probability = [-1, 0, 101, 99];
+  payload.hourly.precipitation = [-1, 0, 0.4, 100];
+  payload.daily.precipitation_probability_max[0] = 101;
+  payload.daily.precipitation_sum[0] = -5;
+  const snapshot = snapshotOf(payload);
+  assert.deepEqual(snapshot.hourly.map(p => p.hour), [23, 0, 1]);
+  assert.deepEqual(snapshot.hourly.map(p => p.precipProbability), [null, 0, null]);
+  assert.deepEqual(snapshot.hourly.map(p => p.precipMm), [null, 0, 0.4]);
+  assert.equal(snapshot.daily[0].precipProbabilityMax, null);
+  assert.equal(snapshot.daily[0].precipSum, null);
+  assert.ok(snapshot.missing.includes("逐小时预报"));
+  const { mainCard } = buildWeatherView(readyStateOf(snapshot));
+  assert.equal(mainCard.precipWindowText, "部分时段缺测");
+  assert.equal(mainCard.peakProbability, null);
+  assert.equal(mainCard.precipSumText, "预计降水量 —");
+});
+
 test("缺少当前小时不能把旧小时或未来时段标成现在", () => {
   for (const time of ["2026-12-26T23:10", "2026-12-27T09:00", ""]) {
     const payload = forecastPayload();
