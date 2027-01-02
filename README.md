@@ -6,6 +6,8 @@ A weather plugin for Anno.
 
 为 Anno 提供天气信息展示与天气预报相关功能。
 
+**开发交接**　先读 [维护者约束](HANDOFF.md) 和 [本阶段交接与审核清单](docs/34-development-handoff.md)。在 `workspace/anno-weather/` 运行 `npm ci`、`npm run build`，离线预览使用 `npm run preview:glass`。真实 Runtime 验收仍待完成。
+
 ## Overview
 
 Anno Weather 是一个面向 Anno 的天气插件项目。
@@ -20,12 +22,13 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 
 ## Features
 
-当前规划的基础功能：
+当前开发版功能：
 
 - 主页面天气浮窗。
 - 点击浮窗打开天气详情 Modal。
 - 天气数据展示。
-- 天气预报及相关分析。
+- 未来六小时降水、七日预报、气温趋势、空气质量与气象预警。
+- 设置页提供刷新间隔、浮窗提醒开关和「关于」入口。
 - 天气数据异常和不可用状态处理。
 
 具体功能以实际代码实现为准。
@@ -55,7 +58,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 | 入口 | `workspace/anno-weather/src/main.ts`（tsc 编译产物 → 独立产物目录 `workspace/plugins/anno-weather/main.js`，DevKit 直接加载） |
 | 主页面浮窗 | 公告页右上角单卡片（宽度随内容自适应）：统一内容区交替显示天气主体（蓝色大字描述 + 温度）与本地提醒（fade 轮播），点击打开详情 |
 | 天气详情 Modal | `anno.createModal()` 宿主 Modal + 负责人提供的 `ui/` HTML/CSS；五个分页：今日 / 未来 / 趋势 / 空气 / 设置（分页结构在 `src/ui/pages.ts`，不改 `ui/`）；导航与底部固定，页面主体 `.awu-scroll` 独立纵向滚动（滚轮/触控板/触摸，切换分页回顶部） |
-| 数据来源 | Open-Meteo（预报 + 空气质量）；缓存走 `anno.storage`，日志走 `anno.logger` |
+| 数据来源 | Open-Meteo（预报 + 空气质量）、和风预警（可选直连，默认公共镜像）；缓存走 `anno.storage`，日志走 `anno.logger` |
 | 设置 | 天气更新间隔（10/30/60 分钟）与浮窗天气提醒开关；`anno.storage` 键 `weather.settings.v1` 持久化 |
 | 状态处理 | 初始化中 / 加载中 / 成功 / 失败 / 数据暂不可用 / 数据不完整 / 缓存降级 |
 
@@ -75,7 +78,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - [`docs/dev-workflow.md`](./docs/dev-workflow.md) — TypeScript 源码规范、独立编译产物、DevKit 加载链路与文档修正
 - [`docs/weather-data-contract.md`](./docs/weather-data-contract.md) — 天气数据公共契约
 - [`docs/widget-redesign.md`](./docs/widget-redesign.md) — 常驻浮窗 UI 改造（布局、轮播条件与实现、截图）
-- [`docs/verification.md`](./docs/verification.md) — 测试与真实运行验证记录（含截图）
+- [`docs/verification.md`](./docs/verification.md) — 历史验证记录（当前版本验收见本阶段交接）
 - [`docs/deliverables.md`](./docs/deliverables.md) — 交付物与文件清单
 
 ## Development

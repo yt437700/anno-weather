@@ -1,5 +1,7 @@
 # 验证记录（第四版：天气详情视图上下滚动修复）
 
+> 以下为历史记录。当前版本的结果、复现命令与真机待验项目见 [开发版交接与审核清单](34-development-handoff.md)。
+
 > 所有命令都在 `workspace/anno-weather/` 下执行（`npm install` 只装 typescript devDependency）。
 > E2E 在启动前会删除本插件的存储文件（`data/plugin-data/anno-weather.json`），使验证从冷启动开始；
 > 等的是「本次实时取数成功」后的实时态，截图不展示缓存态。

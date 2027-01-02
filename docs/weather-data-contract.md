@@ -15,12 +15,12 @@
 | 空气质量接口 | `https://air-quality-api.open-meteo.com/v1/air-quality` |
 | 鉴权 | 无（公开接口，无需 API Key） |
 | 默认位置 | 海口美兰区（`20.0288, 110.3666`, `Asia/Shanghai`） |
-| 超时 | 单请求 15s；响应体上限 1 MB |
+| 超时 | 单请求 15s；响应体和解压结果分别限制为 4 MiB |
 
 **预报请求参数**（`buildForecastUrl`）：
-`current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m`；
+`current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,uv_index`；
 `hourly=temperature_2m,weather_code,precipitation_probability,precipitation`；
-`daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max`；
+`daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,sunrise,sunset`；
 `forecast_days=7`（`FORECAST_DAYS`，供「未来」与「趋势」分页按天展示）；`timezone=<location.timezone>`。
 
 **空气质量请求参数**：
@@ -78,13 +78,13 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 
 | 规则 | 判据 |
 |---|---|
-| 主卡摘要第一行 | 当日 `precipProbabilityMax` → `降水概率最高 N%`；缺则 `预计降水 X mm`；再缺 `降水概率 —` |
-| 主卡摘要第二行 | `湿度 N% · 云量 N%`（缺失项跳过，全缺给 `湿度 — · 云量 —`） |
+| 分析层 summaryTop | 当日 `precipProbabilityMax` → `降水概率最高 N%`；缺则 `预计降水 X mm`；再缺 `降水概率 —` |
+| 分析层 summaryBottom | `湿度 N% · 云量 N%`（缺失项跳过，全缺给 `湿度 — · 云量 —`） |
 | 降水提醒 | 未来 6 小时内首个 `precipProbability ≥ 50%` 的小时 → `HH:00 起降水概率 N%`；否则当日 `precipProbabilityMax ≥ 50%` 或 `precipSum ≥ 1mm` → `降水概率最高 N%` / `预计降水量 X mm` |
 | 大风提醒 | 阵风蒲福等级 ≥ 6 级 → `阵风可达 N 级` |
 | 温度提醒 | 最高 ≥ 35℃ → `最高气温 N°`；最低 ≤ 0℃ → `最低气温 N°` |
 | 空气质量提醒 | AQI > 100 → `空气质量<等级>（AQI N）` |
-| 降水详情 | 有高概率小时 → `HH:00 后有雨，预计 X mm`；否则 `今天无明显降水（N%）` |
+| 分析层 rainText | 有高概率小时 → `HH:00 后有雨，预计 X mm`；否则 `今天无明显降水（N%）` |
 | 风力详情 | `<方位> <等级>级，阵风 <等级>级` |
 | 空气质量详情 | `<等级>（AQI <值>）`；无数据 → `暂无数据` |
 | 浮窗天气描述 | `snapshot.icon` → 1–2 个汉字：晴 / 多云 / 阴 / 雾 / 雨 / 大雨 / 雪 / 雷雨 / 未知 |
@@ -126,7 +126,7 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 
 - 存储：`anno.storage` 键 `weather.snapshot.v1`，值为 `WeatherSnapshot` 的 JSON。
 - 设置：`anno.storage` 键 `weather.settings.v1`，值为 `WeatherSettings` 的 JSON（见 §4.1）。
-- 读取：启动时读一次；校验失败/缺失直接忽略（不抛错）。
+- 读取：启动时读一次。校验抓取时间、位置、序列条目及空气质量基本结构。缓存损坏或城市、经纬度、时区与当前地点不一致时忽略。
 - 写入：每次实时获取成功后覆盖写。
 - 新鲜期：2 小时（超过标记 `stale`）。
 - 失败降级：有缓存 → 展示缓存并明确标注「缓存」；无缓存 → 数据暂不可用。
@@ -136,8 +136,14 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 - 上游字段缺失 → `null` + `missing` 登记；界面显示 `—`，不用 0 或默认值顶替；
 - 空气质量接口失败不影响预报展示，只在 `missing` 中加「空气质量」，详情显示「暂无数据」；
 - 逐小时/每日预报缺失 → 界面显示占位列（`—`），图表不画对应数据点；
-- 任何「数据不完整」都会在主卡结论第二行显示「数据不完整，仅供参考。」
+- 主卡优先标注缓存状态，否则列出缺失项。没有当前观测小时对应的逐小时点时不展示该序列，避免把其他时间标为「现在」。
 
+
+## 7. 今日页显示
+
+首屏与降水详情均取从当前小时起的六个时段。按可用时段计算最大概率，部分缺测时注明缺测，不高亮单个峰值。六个时段齐全且数值有差异时，高亮全部并列最高时段。累计降水量只在六项雨量均可用时显示，缺失显示「—」。趋势页每日降水柱取每日最高概率。
+
+首屏四项为体感、风力、空气等级与紫外线。湿度、云量、日出日落和紫外线数值可在详情查看。空气页的污染物明细默认折叠。
 
 ## 8. 官方气象预警（`alarm.ts`）
 
@@ -182,6 +188,7 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 - 数据契约：`AlarmItem` 的 `title` / `body` 原样保留官方 `headline` / `description`，不改写、不追加行动指令；
   `body` 为空时展示层回退 `title`。
 - **界面呈现与来源标注**：
+  - 天气主源失败且无快照时仍独立展示已取得的预警。等级无法识别时使用中性「官方预警」标记。结构损坏的有效条目触发解析失败，不能视为无预警。
   - 首屏预警玻璃条仅在 `items.length > 0` 时显示；若上次预警有效但本次刷新失败，继续显示上次结果并在时间后标注「非实时」（不冒充最新）；
-  - 提醒卡优先显示第 1 条官方标题；点击有官方正文的提醒卡可展开查看**全部官方预警正文原文**（多条时带序号标题分隔）；无官方正文时不可展开并标「本地提示」；
+  - 提醒卡收起时保留预警计数，展开后显示首条标题及详情；点击有官方正文的提醒卡可展开查看**全部官方预警正文原文**（多条时带序号标题分隔）；无官方正文时不可展开并标「本地提示」；
   - 按用户 2027-01-02 拍板：首屏预警条与提醒卡**不显示「和风天气」字样**，预警来源与 `metadata.attributions` 全部原文统一展示在**设置页底部角落**（`.awu-setting__attribution`）与「气象预警」状态行（`.awu-setting__alarm`）。
