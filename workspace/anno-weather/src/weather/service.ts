@@ -13,7 +13,7 @@
  */
 
 import type { AnnoLogger, AnnoStorageAPI } from "@anno/plugin-sdk";
-import type { AlarmDataSource, AlarmErrorKind, QWeatherCredentials } from "./alarm";
+import type { AlarmResult, QWeatherCredentials } from "./alarm";
 import { DEFAULT_LOCATION, fetchWeather, type HttpJson } from "./client";
 import { fetchAlarms } from "./alarm";
 import type { AlarmState, WeatherLocation, WeatherSnapshot, WeatherState } from "./types";
@@ -59,7 +59,7 @@ export interface WeatherService {
   getState(): WeatherState;
   /** 启动：读缓存 → 首次取数 → 开始定时刷新 */
   start(): void;
-  /** 主动刷新（单次飞行：并发调用复用同一个 Promise） */
+  /** 主动刷新（单次飞行：同一数据源的并发调用复用在途任务） */
   refresh(reason?: string): Promise<void>;
   /** 调整自动刷新间隔（毫秒；<=0 视为关闭定时刷新）；立即重排定时器 */
   setAutoRefreshMs(ms: number): void;
@@ -121,11 +121,12 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   const listeners: Array<(state: WeatherState) => void> = [];
   let started = false;
   let stopped = false;
-  let inFlight: Promise<void> | null = null;
+  let weatherTask: Promise<void> | null = null;
+  let alarmTask: Promise<void> | null = null;
   let autoTimer: ReturnType<typeof setInterval> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
-  let lastAlarmAttemptAt = 0;
+  let lastAlarmAttemptAt: number | null = null;
   let alarmBackoffUntil = 0;
   let alarmConsecutiveFails = 0;
 
@@ -196,155 +197,143 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
     }
   }
 
+  async function fetchWeatherState(reason: string): Promise<void> {
+    clearRetryTimer();
+    const previous = state.snapshot;
+    // 正在取数：保留上一份快照（若有）作为占位，界面据此区分「加载中」与「有旧数据」。
+    emit({
+      phase: "loading",
+      snapshot: previous,
+      source: previous ? state.source : "none",
+      error: state.error,
+      stale: previous ? state.stale : false,
+    });
+
+    logger.info(`weather 开始获取天气数据（reason=${reason}）`);
+
+    let result: Awaited<ReturnType<typeof fetchWeather>>;
+    try {
+      result = await fetchWeather(location, { http: deps.http, now });
+    } catch (error) {
+      result = { ok: false, reason: `天气数据获取失败：${errorText(error)}` };
+    }
+    if (stopped) return;
+
+    if (result.ok) {
+      const snapshot = result.snapshot;
+      await saveCache(snapshot);
+      if (stopped) return;
+      retryAttempt = 0;
+      emit({
+        phase: "ready",
+        snapshot,
+        source: "live",
+        error: "",
+        stale: false,
+      });
+      logger.info(
+        `weather 数据获取成功：${snapshot.text} ${snapshot.temperature ?? "--"}°` +
+          ` 位置=${snapshot.location.city}` +
+          (snapshot.missing.length > 0 ? ` 缺失=${snapshot.missing.join("/")}` : ""),
+      );
+    } else {
+      // 失败：有旧快照就降级展示（明确标成 cache），没有就进入「数据暂不可用」。
+      const nowMs = now();
+      const fallback = state.snapshot;
+      emit({
+        phase: "error",
+        snapshot: fallback,
+        source: fallback ? "cache" : "none",
+        error: result.reason,
+        stale: fallback ? ageMs(fallback, nowMs) > staleMs : false,
+      });
+      if (fallback) {
+        logger.warn(`weather ${result.reason}，降级展示缓存数据`);
+      } else {
+        logger.warn(`weather ${result.reason}，当前无可用数据`);
+      }
+      scheduleRetry();
+    }
+  }
+
+  async function fetchAlarmState(nowMsAtStart: number): Promise<void> {
+    lastAlarmAttemptAt = nowMsAtStart;
+    const alarmResult = await fetchAlarms({
+      httpJson: deps.http,
+      credentials: deps.alarmCredentials,
+      city: location.city,
+      timezone: location.timezone,
+      mirrorBase: deps.alarmMirrorBase,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      nowMs: nowMsAtStart,
+    }).catch((): AlarmResult => ({ ok: false, kind: "transient", reason: "预警流程异常" }));
+    if (stopped) return;
+    if (alarmResult.ok) {
+      alarmConsecutiveFails = 0;
+      alarmBackoffUntil = 0;
+      alarmState = {
+        status: "ok",
+        items: alarmResult.items,
+        error: "",
+        fetchedAt: now(),
+        attributions: alarmResult.attributions,
+        source: alarmResult.source,
+      };
+      logger.info(
+        alarmResult.items.length > 0
+          ? `官方预警 ${alarmResult.items.length} 条：${alarmResult.items[0].title}`
+          : "官方预警：当前无生效预警",
+      );
+    } else {
+      alarmConsecutiveFails += 1;
+      if (alarmResult.kind === "auth" || alarmResult.kind === "rate-limit") {
+        alarmBackoffUntil = now() + ALARM_AUTH_OR_RATE_COOLDOWN_MS;
+      } else if (alarmResult.kind === "transient") {
+        const exp = Math.min(
+          ALARM_TRANSIENT_BACKOFF_MAX_MS,
+          ALARM_TRANSIENT_BACKOFF_BASE_MS * Math.pow(2, Math.max(0, alarmConsecutiveFails - 1)),
+        );
+        alarmBackoffUntil = now() + exp;
+      }
+      // kind === "config"（未配 Key / Host 不对）：不写冷却时间戳，用户补齐凭据后下次刷新即可成功
+      alarmState = {
+        status: "error",
+        items: alarmState.items,
+        error: alarmResult.reason,
+        fetchedAt: alarmState.fetchedAt,
+        attributions: alarmState.attributions,
+        source: alarmState.source,
+      };
+      logger.warn(`官方预警获取失败（保留上次结果）：${alarmResult.reason}`);
+    }
+    emit({
+      phase: state.phase,
+      snapshot: state.snapshot,
+      source: state.source,
+      error: state.error,
+      stale: state.stale,
+    });
+  }
+
   async function refresh(reason: string = "manual"): Promise<void> {
     if (stopped) return;
-    if (inFlight) return inFlight;
-
-    const run = (async () => {
-      clearRetryTimer();
-      const previous = state.snapshot;
-      // 正在取数：保留上一份快照（若有）作为占位，界面据此区分「加载中」与「有旧数据」。
-      emit({
-        phase: "loading",
-        snapshot: previous,
-        source: previous ? state.source : "none",
-        error: state.error,
-        stale: previous ? state.stale : false,
-      });
-
-      logger.info(`weather 开始获取天气数据（reason=${reason}）`);
-      // 官方预警独立调度：最小间隔内不重打、冷却期内不重打，且不受天气主数据失败重试影响
-      const nowMsAtStart = now();
-      const shouldFetchAlarm =
-        nowMsAtStart - lastAlarmAttemptAt >= alarmMinIntervalMs && nowMsAtStart >= alarmBackoffUntil;
-      const alarmTask: Promise<
-        | { ok: true; items: AlarmState["items"]; attributions: string[]; source?: AlarmDataSource }
-        | { ok: false; skipped: true }
-        | { ok: false; skipped?: undefined; kind: AlarmErrorKind; reason: string }
-      > = shouldFetchAlarm
-        ? (() => {
-            lastAlarmAttemptAt = nowMsAtStart;
-            return fetchAlarms({
-              httpJson: deps.http,
-              credentials: deps.alarmCredentials,
-              city: location.city,
-              timezone: location.timezone,
-              mirrorBase: deps.alarmMirrorBase,
-              latitude: location.latitude,
-              longitude: location.longitude,
-              nowMs: nowMsAtStart,
-            })
-              .then((r) => r as { ok: true; items: AlarmState["items"]; attributions: string[]; source?: AlarmDataSource } | { ok: false; kind: AlarmErrorKind; reason: string })
-              .catch((error: unknown) => ({
-                ok: false as const,
-                kind: "transient" as AlarmErrorKind,
-                reason: `预警流程异常：${errorText(error)}`,
-              }));
-          })()
-        : Promise.resolve({ ok: false as const, skipped: true as const });
-
-      let result: Awaited<ReturnType<typeof fetchWeather>>;
-      try {
-        result = await fetchWeather(location, { http: deps.http, now });
-      } catch (error) {
-        result = { ok: false, reason: `天气数据获取失败：${errorText(error)}` };
-      }
-      if (stopped) return;
-
-      if (result.ok) {
-        const snapshot = result.snapshot;
-        await saveCache(snapshot);
-        if (stopped) return;
-        retryAttempt = 0;
-        emit({
-          phase: "ready",
-          snapshot,
-          source: "live",
-          error: "",
-          stale: false,
-        });
-        logger.info(
-          `weather 数据获取成功：${snapshot.text} ${snapshot.temperature ?? "--"}°` +
-            ` 位置=${snapshot.location.city}` +
-            (snapshot.missing.length > 0 ? ` 缺失=${snapshot.missing.join("/")}` : ""),
-        );
-      } else {
-        // 失败：有旧快照就降级展示（明确标成 cache），没有就进入「数据暂不可用」。
-        const nowMs = now();
-        const fallback = state.snapshot;
-        emit({
-          phase: "error",
-          snapshot: fallback,
-          source: fallback ? "cache" : "none",
-          error: result.reason,
-          stale: fallback ? ageMs(fallback, nowMs) > staleMs : false,
-        });
-        if (fallback) {
-          logger.warn(`weather ${result.reason}，降级展示缓存数据`);
-        } else {
-          logger.warn(`weather ${result.reason}，当前无可用数据`);
-        }
-        scheduleRetry();
-      }
-
-      // ---- 官方预警：独立成败；失败保留上一次结果，并标 status=error（区别于「无预警」）----
-      const alarmResult = await alarmTask;
-      if (stopped) return;
-      if (!("skipped" in alarmResult && alarmResult.skipped)) {
-        if (alarmResult.ok) {
-          alarmConsecutiveFails = 0;
-          alarmBackoffUntil = 0;
-          alarmState = {
-            status: "ok",
-            items: alarmResult.items,
-            error: "",
-            fetchedAt: now(),
-            attributions: alarmResult.attributions,
-            source: alarmResult.source,
-          };
-          logger.info(
-            alarmResult.items.length > 0
-              ? `官方预警 ${alarmResult.items.length} 条：${alarmResult.items[0].title}`
-              : "官方预警：当前无生效预警",
-          );
-        } else {
-          alarmConsecutiveFails += 1;
-          if (alarmResult.kind === "auth" || alarmResult.kind === "rate-limit") {
-            alarmBackoffUntil = now() + ALARM_AUTH_OR_RATE_COOLDOWN_MS;
-          } else if (alarmResult.kind === "transient") {
-            const exp = Math.min(
-              ALARM_TRANSIENT_BACKOFF_MAX_MS,
-              ALARM_TRANSIENT_BACKOFF_BASE_MS * Math.pow(2, Math.max(0, alarmConsecutiveFails - 1)),
-            );
-            alarmBackoffUntil = now() + exp;
-          }
-          // kind === "config"（未配 Key / Host 不对）：不写冷却时间戳，用户补齐凭据后下次刷新即可成功
-          alarmState = {
-            status: "error",
-            items: alarmState.items,
-            error: alarmResult.reason,
-            fetchedAt: alarmState.fetchedAt,
-            attributions: alarmState.attributions,
-            source: alarmState.source,
-          };
-          logger.warn(`官方预警获取失败（保留上次结果）：${alarmResult.reason}`);
-        }
-        emit({
-          phase: state.phase,
-          snapshot: state.snapshot,
-          source: state.source,
-          error: state.error,
-          stale: state.stale,
-        });
-      }
-    })();
-
-    inFlight = run;
-    try {
-      await run;
-    } finally {
-      if (inFlight === run) inFlight = null;
+    // 共享各自的任务。某一源延迟时，另一源仍可发布结果和接受新的刷新。
+    if (!weatherTask) {
+      weatherTask = Promise.resolve().then(async () => {
+        if (!stopped) await fetchWeatherState(reason);
+      }).finally(() => { weatherTask = null; });
     }
+
+    const time = now();
+    const intervalElapsed = lastAlarmAttemptAt === null || time - lastAlarmAttemptAt >= alarmMinIntervalMs;
+    if (!alarmTask && intervalElapsed && time >= alarmBackoffUntil) {
+      alarmTask = Promise.resolve().then(async () => {
+        if (!stopped) await fetchAlarmState(time);
+      }).finally(() => { alarmTask = null; });
+    }
+
+    await Promise.all([weatherTask, alarmTask]);
   }
 
   async function startInternal(): Promise<void> {

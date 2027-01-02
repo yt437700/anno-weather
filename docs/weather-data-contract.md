@@ -181,7 +181,7 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
   过滤 `messageType.code === "cancel"`、被其它项 `supersedes` 的 id、`expireTime <= nowMs`（`nowMs` 默认 `Date.now()`）；
   按红→橙→黄→蓝、同级发布时间新→旧排序。`metadata.attributions` 原样保存进 `AlarmState.attributions`。
 - **请求节流与防封保护（`service.ts`）**：
-  - 和风预警与天气主数据独立调度，默认最小请求间隔 **10 分钟**（`DEFAULT_ALARM_MIN_INTERVAL_MS`）；
+  - 天气和预警分别复用各自的在途请求，并在各自完成时独立发布结果。预警默认最小请求间隔 **10 分钟**（`DEFAULT_ALARM_MIN_INTERVAL_MS`）；
   - Open-Meteo 失败重试、反复打开弹窗不会连带重打和风接口；
   - 和风返回 `401`/`403`（kind=`auth`）或 `429`（kind=`rate-limit`）→ 冷却 **60 分钟** 不再请求（官方警告持续错误请求会冻结账号）；
   - 瞬时网络/5xx 失败（kind=`transient`）→ 指数退避 5 分钟起、上限 60 分钟；配置错误（`config`）不写冷却，补齐凭据后下次刷新即生效。

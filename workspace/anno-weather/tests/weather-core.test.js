@@ -1759,6 +1759,56 @@ test("视图：多条官方预警展开全文全部可见；失败保留上次�
   assert.ok(vConfig.settings.alarmStateText.includes("未配置"));
 });
 
+test("服务层：慢预报不延迟预警，慢预警不阻塞主数据再次刷新", async () => {
+  const { createWeatherService } = artifactModule("weather/service.js");
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  for (const slowSource of ["forecast", "alarm"]) {
+    let finishSlow;
+    const slow = new Promise(resolve => { finishSlow = resolve; });
+    const attempts = { forecast: 0, alarm: 0 };
+    const service = createWeatherService({
+      storage: { get: async () => null, set: async () => {} },
+      logger: { info() {}, warn() {} },
+      now: () => 0,
+      autoRefreshMs: 0,
+      retryDelaysMs: [],
+      alarmCredentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "K" },
+      http: async url => {
+        if (url.includes("air-quality")) return { ok: true, value: { current: { pm2_5: 20 } } };
+        const source = url.includes("/weatheralert/v1/") ? "alarm" : "forecast";
+        attempts[source]++;
+        if (source === slowSource) await slow;
+        return { ok: true, value: source === "alarm" ? { alerts: [] } : forecastPayload() };
+      },
+    });
+    const first = service.refresh("initial");
+    try {
+      await tick();
+      assert.deepEqual(attempts, { forecast: 1, alarm: 1 });
+      const state = service.getState();
+      if (slowSource === "forecast") {
+        assert.equal(state.phase, "loading");
+        assert.equal(state.alarms.status, "ok", "主数据仍在等待时立即发布预警");
+      } else {
+        assert.equal(state.phase, "ready");
+        assert.equal(state.alarms.status, "idle");
+      }
+      const second = service.refresh("manual");
+      await tick();
+      assert.equal(attempts.alarm, 1, "预警处理中或最小间隔内不重发");
+      assert.equal(attempts.forecast, slowSource === "alarm" ? 2 : 1);
+      finishSlow();
+      await second;
+      assert.equal(service.getState().phase, "ready");
+      assert.equal(service.getState().alarms.status, "ok");
+    } finally {
+      finishSlow();
+      await first;
+      service.stop();
+    }
+  }
+});
+
 test("服务层：和风预警独立节流——天气失败重试不打爆和风；401 冷却；最小间隔内不重复请求；归因缓存保留", async () => {
   const serviceMod = artifactModule("weather/service.js");
   const store = new Map();
