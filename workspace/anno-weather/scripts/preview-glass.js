@@ -120,7 +120,7 @@ function buildPageHtml(opts, m) {
     setText(".awc-hero__range", view.headline.rangeText);
     setText(".awc-hero__city", view.settings.locationText);
     setText(".awc-main__big--prob", view.mainCard.precipProbText);
-    setText(".awc-main__sum--precip", view.mainCard.precipSumText);
+
     setText(".awc-main__window--precip", view.mainCard.precipWindowText);
     setText(".awc-main__v--feels", view.mainCard.feelsText);
     setText(".awc-main__s--feels", view.mainCard.feelsSub);
@@ -128,15 +128,17 @@ function buildPageHtml(opts, m) {
     setText(".awc-main__s--wind", view.mainCard.windSub);
     setText(".awc-main__v--air", view.mainCard.airText);
     setText(".awc-main__s--air", view.mainCard.airSub);
-    setText(".awc-main__v--humidity", view.mainCard.humidityText);
-    setText(".awc-main__s--humidity", view.mainCard.humiditySub);
+    setText(".awc-main__v--uv", view.mainCard.uvText);
+    setText(".awc-main__s--uv", view.mainCard.uvSub);
     setText(".awc-main__note--state", view.mainCard.note);
+    var peakRain = view.mainCard.peakProbability;
     var pcts = qa(".awc-pbar__pct"), fills = qa(".awc-pbar__fill"), ph = qa(".awc-pbar__h");
     for (var i = 0; i < 6; i++) {
       var h = view.hours[i];
       var prob = h && h.precipProbability !== null ? Math.round(h.precipProbability) : null;
-      pcts[i].textContent = prob === null ? "" : prob + "%";
-      fills[i].style.height = prob === null ? "0%" : Math.max(prob, 4) + "%";
+      pcts[i].dataset.peak = peakRain !== null && h && h.precipProbability === peakRain ? "1" : "0";
+      pcts[i].textContent = prob === null ? "—" : prob + "%";
+      fills[i].style.height = prob === null ? "0%" : prob + "%";
       ph[i].textContent = h ? h.label : "—";
     }
     var badgeByLevel = { red: "红色预警", orange: "橙色预警", yellow: "黄色预警", blue: "蓝色预警" };

@@ -35,9 +35,10 @@ import type {
   WeatherSnapshot,
   WeatherState,
 } from "../weather/types";
-import { resolveSceneState, type SceneState } from "../weather/scene";
+import { isNightHour, resolveSceneState, type SceneState } from "../weather/scene";
 
 export interface HourView {
+  night: boolean;
   label: string;
   tempText: string;
   icon: WeatherIconKind;
@@ -148,11 +149,12 @@ export interface MainCardView {
   /** 空气质量等级 + AQI（如「优 44」；缺失为「—」） */
   airText: string;
   airSub: string;
-  /** 相对湿度（如「60%」；缺失为「—」） */
-  humidityText: string;
-  humiditySub: string;
-  /** 最早高概率时段提示（客观口径：首个降水概率 ≥50% 的小时，如「最早 18时 概率达 50%」） */
+  uvText: string;
+  uvSub: string;
+  /** 最高降水概率对应时段 */
   precipWindowText: string;
+  /** 仅完整且有差异的序列标出峰值，所有并列时段共享标记。 */
+  peakProbability: number | null;
   /** 状态注记：缓存 / 数据不完整 / 加载中 / 暂不可用；正常实时数据时为空串 */
   note: string;
 }
@@ -330,11 +332,21 @@ function placeholderHours(): HourView[] {
       label: i === 0 ? "现在" : "—",
       tempText: "—",
       icon: "unknown",
+      night: false,
       temperature: null,
       precipProbability: null,
     });
   }
   return list;
+}
+
+function hourIsDark(time: string, hour: number | null, snapshot: WeatherSnapshot): boolean {
+  const day = snapshot.daily.find((d) => d.date === time.slice(0, 10));
+  const rise = hhmmOf(day?.sunrise ?? null);
+  const set = hhmmOf(day?.sunset ?? null);
+  const at = hhmmOf(time);
+  if (at && rise && set && rise < set) return at < rise || at >= set;
+  return hour !== null && isNightHour(hour);
 }
 
 function hoursFromSnapshot(state: WeatherState): HourView[] {
@@ -344,6 +356,7 @@ function hoursFromSnapshot(state: WeatherState): HourView[] {
     label: hourLabel(point, index),
     tempText: fmtTemp(point.temperature),
     icon: point.icon,
+    night: hourIsDark(point.time, point.hour, snapshot),
     temperature: point.temperature,
     precipProbability: point.precipProbability,
   }));
@@ -352,6 +365,7 @@ function hoursFromSnapshot(state: WeatherState): HourView[] {
       label: "—",
       tempText: "—",
       icon: "unknown",
+      night: false,
       temperature: null,
       precipProbability: null,
     });
@@ -662,7 +676,7 @@ function mainCardOf(
   const precipMm = hours
     .map((point) => finiteOrNull(point.precipMm))
     .filter((value): value is number => value !== null);
-  const precipSum = precipMm.length > 0 ? precipMm.reduce((sum, value) => sum + value, 0) : null;
+  const precipSum = precipMm.length === 6 ? precipMm.reduce((sum, value) => sum + value, 0) : null;
 
   const temperature = finiteOrNull(snapshot.temperature);
   const feels = finiteOrNull(snapshot.apparentTemperature);
@@ -682,29 +696,30 @@ function mainCardOf(
     note = `数据不完整${missing}`;
   }
 
-  const firstHighIndex = hours.findIndex((point) => {
-    const p = finiteOrNull(point.precipProbability);
-    return p !== null && p >= 50;
-  });
+  const peaks = hours.flatMap((p, i) => p.precipProbability === probMax ? [hourLabel(p, i)] : []);
   const precipWindowText =
-    firstHighIndex >= 0
-      ? `最早 ${hourLabel(hours[firstHighIndex], firstHighIndex)} 概率达 50%`
-      : probMax !== null
-        ? "未来 6 小时概率均低于 50%"
-        : "—";
+    probMax === null ? "—"
+      : probabilities.length < 6 ? "部分时段缺测"
+      : peaks.length === 6 ? "各时段相同"
+      : peaks.length <= 2 ? peaks.join("、")
+      : `${peaks[0]}等 ${peaks.length} 个时段`;
+  const delta = temperature === null || feels === null ? null : Math.round(feels) - Math.round(temperature);
+  const uv = numberOrNull(snapshot.uvIndex);
+  const peakUv = numberOrNull(snapshot.daily[0]?.uvIndexMax);
 
   return {
     precipProbText: probMax === null ? "—" : `${Math.round(probMax)}%`,
     precipSumText: precipSum === null ? "预计降水量 —" : `预计降水量 ${precipSum.toFixed(1)} mm`,
     precipWindowText,
+    peakProbability: probabilities.length === 6 && peaks.length < 6 ? probMax : null,
     feelsText: fmtTemp(feels),
-    feelsSub: `实际 ${fmtTemp(temperature)}`,
+    feelsSub: delta === null ? "" : delta === 0 ? "与气温相同" : `比气温${delta > 0 ? "高" : "低"} ${Math.abs(delta)}°`,
     windText: windLevel === null ? "—" : `${windLevel} 级`,
     windSub: windParts.length > 0 ? windParts.join(" · ") : "—",
-    airText: snapshot.air ? `${snapshot.air.category} ${fmtNumber(snapshot.air.aqi)}` : "—",
-    airSub: snapshot.air ? "国标 HJ 633" : "暂无数据",
-    humidityText: snapshot.humidity === null ? "—" : `${fmtNumber(snapshot.humidity)}%`,
-    humiditySub: "相对湿度",
+    airText: snapshot.air?.category ?? "—",
+    airSub: snapshot.air ? `AQI ${fmtNumber(snapshot.air.aqi)}` : "暂无数据",
+    uvText: uv === null ? "—" : uvLevelOf(uv),
+    uvSub: peakUv === null ? "" : `今日最高 · ${uvLevelOf(peakUv)}`,
     note,
   };
 }
@@ -714,14 +729,15 @@ function emptyMainCard(unavailable: boolean): MainCardView {
     precipProbText: "—",
     precipSumText: "预计降水量 —",
     precipWindowText: "—",
+    peakProbability: null,
     feelsText: "—",
-    feelsSub: "实际 —",
+    feelsSub: "",
     windText: "—",
     windSub: "—",
     airText: "—",
     airSub: "暂无数据",
-    humidityText: "—",
-    humiditySub: "相对湿度",
+    uvText: "—",
+    uvSub: "",
     note: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
   };
 }

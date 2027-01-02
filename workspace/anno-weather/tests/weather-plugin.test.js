@@ -219,7 +219,7 @@ test("点击浮窗打开宿主 Modal，内容使用负责人 HTML，重复点击
     assert.ok(hostDiv.innerHTML.includes('class="weather-ui"'));
     assert.ok(hostDiv.innerHTML.includes("hero__temp"));
     // 页面主体在独立滚动容器内；导航与底部信息条留在滚动区外
-    const scrollStart = hostDiv.innerHTML.indexOf('<div class="awu-scroll"><div class="awu-scroll__inner">');
+    const scrollStart = hostDiv.innerHTML.indexOf('<div class="awu-scroll" tabindex="0" role="region" aria-label="天气详情"><div class="awu-scroll__inner">');
     const headerEnd = hostDiv.innerHTML.indexOf("</header>");
     const footerCap = hostDiv.innerHTML.indexOf('<div class="footer-cap"');
     assert.ok(scrollStart > headerEnd && headerEnd >= 0, "导航在滚动容器之外（上方）");
@@ -477,6 +477,8 @@ test("浮窗轮播：天气主体与提醒同一位置交替、默认恢复、�
       false,
       "初始只显示天气主体",
     );
+    assert.equal(widget.attrs.get("aria-haspopup"), "dialog");
+    assert.equal(widget.attrs.get("type"), "button");
     assert.ok((widget.attrs.get("aria-label") || "").includes("今天有雨"));
     assert.equal(timers.active(WIDGET_CAROUSEL_INTERVAL_MS).length, 1, "提醒存在时应启动一个轮播定时器");
 
@@ -801,7 +803,7 @@ test("Modal 分页：导航文案「空气」、切换只切 class（仅换滚�
     const newWrappers = container.created.slice(createdBefore);
     assert.equal(newWrappers.length, 2, "两次分页切换各新建一个滚动容器实例");
     assert.ok(
-      newWrappers.every((el) => el.classes.has("awu-scroll")),
+      newWrappers.every((el) => el.classes.has("awu-scroll") && el.attrs.get("tabindex") === "0"),
       "新建的只能是 .awu-scroll 滚动容器（不重建页面节点）",
     );
 

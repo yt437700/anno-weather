@@ -45,6 +45,8 @@ export const WIDGET_CAROUSEL_INTERVAL_MS = 4500;
 /** 浮窗样式（全部以 #anno-weather-widget 为前缀，不污染公告页其它元素） */
 export const WIDGET_CSS: string = `
 #${WIDGET_ID} {
+  appearance: none;
+  margin: 0;
   position: fixed;
   top: 12px;
   right: 14px;
@@ -448,10 +450,11 @@ export async function mountWidget(options: MountWidgetOptions): Promise<WidgetHa
     }
   }
 
-  const element = await dom.createElement("div");
+  const element = await dom.createElement("button");
   await element.setAttribute("id", WIDGET_ID);
   await element.setAttribute("data-anno-plugin", pluginId);
-  await element.setAttribute("role", "button");
+  await element.setAttribute("type", "button");
+    await element.setAttribute("aria-haspopup", "dialog");
   await element.setAttribute("title", "点击查看天气详情");
   await element.setAttribute("aria-label", widgetAriaLabel(view));
   await element.setInnerHTML(widgetHtml(view, { slideIndex: 0 }));

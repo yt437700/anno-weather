@@ -70,10 +70,10 @@ export const PAGES_CSS: string = `
 /* 分页容器：与今日页四个 section 完全同高（18px 上边距 + 696px = 714px） */
 .anno-weather-ui .awu-page {
   display: none;
-  flex: 0 0 696px;
+  flex: 0 0 736px;
   flex-direction: column;
   min-height: 0;
-  margin: 18px 18px 0;
+  margin: 10px 18px 0;
 }
 .anno-weather-ui .awu-page--visible { display: flex; }
 
@@ -90,13 +90,13 @@ export const PAGES_CSS: string = `
 }
 .anno-weather-ui .awu-card__head {
   display: flex;
-  flex: 0 0 50px;
+  flex: 0 0 60px;
   align-items: center;
   gap: 12px;
   padding: 0 22px;
 }
 .anno-weather-ui .awu-card__bi {
-  color: #1a2848;
+  color: var(--accent);
   font-size: 21px;
   line-height: 1;
   -webkit-text-stroke: 0.25px currentColor;
@@ -112,7 +112,7 @@ export const PAGES_CSS: string = `
 .anno-weather-ui .awu-card__svg {
   width: 25px;
   height: 22px;
-  color: #2d3d62;
+  color: var(--accent);
 }
 .anno-weather-ui .awu-card__title {
   margin: 0;
@@ -124,7 +124,7 @@ export const PAGES_CSS: string = `
 }
 .anno-weather-ui .awu-card__meta {
   margin-left: auto;
-  color: #6b7b9a;
+  color: var(--muted);
   font-size: 15.5px;
   font-weight: 400;
   letter-spacing: -0.1px;
@@ -156,7 +156,7 @@ export const PAGES_CSS: string = `
 }
 .anno-weather-ui .awu-empty__desc {
   margin: 0;
-  color: #6b7b9a;
+  color: var(--muted);
   font-size: 15.5px;
 }
 .anno-weather-ui .awu-chart-empty {
@@ -165,7 +165,7 @@ export const PAGES_CSS: string = `
   align-items: center;
   justify-content: center;
   padding: 6px 20px 26px;
-  color: #6b7b9a;
+  color: var(--muted);
   font-size: 15.5px;
 }
 
@@ -186,7 +186,7 @@ export const PAGES_CSS: string = `
   flex: 1 1 0;
   min-height: 0;
   max-height: 96px;
-  grid-template-columns: 150px 52px minmax(0, 1fr) 104px 132px;
+  grid-template-columns: 146px 48px minmax(0, 1fr) 96px 242px;
   align-items: center;
   column-gap: 10px;
   padding: 0 12px;
@@ -211,15 +211,14 @@ export const PAGES_CSS: string = `
   height: 27px;
   align-items: center;
   justify-content: center;
-  border-radius: 14px;
-  background: #eef3fd;
-  color: #46587c;
-  font-size: 15.5px;
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 18px;
   font-weight: 600;
   line-height: 1;
 }
 .anno-weather-ui .awu-day--today .awu-day__tag {
-  background: linear-gradient(180deg, #2c7af5 0%, #1c69ee 100%);
+  background: #105ecb;
   box-shadow: 0 3px 8px rgba(35, 111, 238, 0.24);
   color: #fff;
 }
@@ -230,11 +229,11 @@ export const PAGES_CSS: string = `
   letter-spacing: -0.2px;
   white-space: nowrap;
 }
-.anno-weather-ui .awu-day--today .awu-day__md { color: #256fef; font-weight: 600; }
+.anno-weather-ui .awu-day--today .awu-day__md { color: var(--accent); font-weight: 600; }
 .anno-weather-ui .awu-day__icon {
   display: flex;
   width: 48px;
-  height: 36px;
+  height: 44px;
   align-items: center;
   justify-content: center;
 }
@@ -261,15 +260,19 @@ export const PAGES_CSS: string = `
 }
 .anno-weather-ui .awu-day__temps {
   display: flex;
-  align-items: baseline;
-  justify-content: flex-end;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  align-items: center; justify-content: flex-end; gap: 10px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.anno-weather-ui .awu-day__min { color: #6b7b9a; font-size: 17px; font-weight: 500; }
-.anno-weather-ui .awu-day__slash { color: #b9c6dd; font-size: 14px; font-style: normal; }
-.anno-weather-ui .awu-day__max { color: #1a294b; font-size: 19.5px; font-weight: 700; }
+.anno-weather-ui .awu-day__min, .anno-weather-ui .awu-day__max { width: 48px; font-size: 19px; text-align: center; }
+.anno-weather-ui .awu-day__min { color: var(--muted); }
+.anno-weather-ui .awu-future__labels { display: flex; justify-content: space-between; width: 242px; margin-right: 2px; }
+.anno-weather-ui .awu-future__labels span { width: 48px; text-align: center; }
+.anno-weather-ui .awu-day__max { color: var(--ink); font-weight: 600; }
+.anno-weather-ui .awu-range { position: relative; width: 126px; height: 8px; background: rgba(122,152,189,.22); border-radius: 4px; }
+.anno-weather-ui .awu-range i {
+  position: absolute; height: 100%; min-width: 2px; border-radius: inherit;
+  background: linear-gradient(90deg, var(--low), #40b3cd 36%, #f3b24a 75%, var(--high));
+}
 
 /* ---- 趋势 ---- */
 .anno-weather-ui .awu-trend {
@@ -308,8 +311,9 @@ export const PAGES_CSS: string = `
   margin-left: 8px;
   border-radius: 50%;
 }
-.anno-weather-ui .awu-legend__dot--max { background: #3d86f6; }
-.anno-weather-ui .awu-legend__dot--min { background: #9bc0f5; }
+.anno-weather-ui .awu-legend__dot--max { background: var(--high); }
+.anno-weather-ui .awu-legend__dot--min { background: var(--low); }
+.anno-weather-ui .awu-chart__svg .awu-low { stroke-dasharray: 6 5; }
 
 /* ---- 空气 ---- */
 .anno-weather-ui .awu-air {
@@ -343,7 +347,7 @@ export const PAGES_CSS: string = `
 }
 .anno-weather-ui .awu-air__pill {
   display: inline-flex;
-  height: 36px;
+  height: 44px;
   align-items: center;
   justify-content: center;
   padding: 0 16px;
@@ -360,7 +364,7 @@ export const PAGES_CSS: string = `
   gap: 5px;
   padding-top: 6px;
 }
-.anno-weather-ui .awu-air__primary-label { color: #6b7b9a; font-size: 15px; }
+.anno-weather-ui .awu-air__primary-label { color: var(--muted); font-size: 15px; }
 .anno-weather-ui .awu-air__primary-value {
   color: #1a294b;
   font-size: 19px;
@@ -370,12 +374,12 @@ export const PAGES_CSS: string = `
   position: relative;
   display: flex;
   height: 12px;
-  gap: 3px;
-  margin-top: 18px;
+  gap: 0;
+  margin: 24px 12px 0;
 }
 .anno-weather-ui .awu-air__seg { flex: 1 1 0; height: 12px; }
 .anno-weather-ui .awu-air__seg:first-child { border-radius: 6px 0 0 6px; }
-.anno-weather-ui .awu-air__seg:last-child { border-radius: 0 6px 6px 0; }
+.anno-weather-ui .awu-air__seg--severe { border-radius: 0 6px 6px 0; }
 .anno-weather-ui .awu-air__seg--great { background: #7ddc8a; }
 .anno-weather-ui .awu-air__seg--good { background: #f2d06b; }
 .anno-weather-ui .awu-air__seg--light { background: #f5a55b; }
@@ -393,42 +397,44 @@ export const PAGES_CSS: string = `
   box-shadow: 0 0 0 2.5px #fff;
 }
 .anno-weather-ui .awu-air__ticks {
-  display: flex;
-  margin-top: 9px;
-  color: #6b7b9a;
-  font-size: 13.5px;
+  display: flex; justify-content: space-between;
+  margin: 10px 12px 0;
+  color: var(--muted);
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
-.anno-weather-ui .awu-air__ticks span { flex: 1 1 0; }
-.anno-weather-ui .awu-air__ticks span:last-child { flex: 0 0 auto; }
-.anno-weather-ui .awu-air__pill--great { background: #e3f7e7; color: #1d8a45; }
-.anno-weather-ui .awu-air__pill--good { background: #fbf4d9; color: #8a6a12; }
-.anno-weather-ui .awu-air__pill--light { background: #fdeede; color: #a55a10; }
+.anno-weather-ui .awu-air__ticks span { display: flex; width: 0; justify-content: center; }
+.anno-weather-ui .awu-air__pill--great { background: #e3f7e7; color: #106534; }
+.anno-weather-ui .awu-air__pill--good { background: #fbf4d9; color: #705309; }
+.anno-weather-ui .awu-air__pill--light { background: #fdeede; color: #884204; }
 .anno-weather-ui .awu-air__pill--medium { background: #fde7e7; color: #a83434; }
 .anno-weather-ui .awu-air__pill--heavy { background: #f1e8fb; color: #6a3d9c; }
 .anno-weather-ui .awu-air__pill--severe { background: #f7e3e8; color: #7d2f3f; }
 .anno-weather-ui .awu-air__pill--unknown { background: #eef3fd; color: #46587c; }
-.anno-weather-ui .awu-air__pollutants { flex: 1 1 auto; }
+.anno-weather-ui .awu-page[data-page="air"] { flex: none; }
+.anno-weather-ui .awu-air .awu-air__pollutants { flex: none; display: block; }
+.anno-weather-ui .awu-air__pollutants summary { padding: 20px 24px; font-size: 17px; color: var(--ink); cursor: pointer; }
+.anno-weather-ui .awu-air__grades { padding: 0 24px; }
+.anno-weather-ui .awu-air__grade { display: flex; gap: 14px; align-items: center; height: 66px; font-size: 17px; color: var(--ink); }
+.anno-weather-ui .awu-air__grade + .awu-air__grade { border-top: 1px solid rgba(126,151,187,.26); }
+.anno-weather-ui .awu-air__grade i { width: 12px; height: 12px; border-radius: 50%; }
+.anno-weather-ui .awu-air__grade b { font-size: 14px; color: var(--accent); }
+.anno-weather-ui .awu-air__grade span { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
 .anno-weather-ui .awu-air__grid {
   display: grid;
   flex: 1 1 auto;
   min-height: 0;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(2, 1fr);
-  gap: 10px;
-  padding: 2px 16px 16px;
+  gap: 0;
+  padding: 4px 22px 22px;
 }
 .anno-weather-ui .awu-pollutant {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  padding: 10px 16px;
-  border: 1px solid #e5ebf7;
-  border-radius: 11px;
-  background: linear-gradient(180deg, #eef3fd 0%, #e8eefb 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  display: flex; flex-direction: column; justify-content: center;
+  gap: 6px; padding: 16px 24px;
 }
+.anno-weather-ui .awu-pollutant:not(:nth-child(3n+1)) { border-left: 1px solid rgba(126,151,187,.28); }
+.anno-weather-ui .awu-pollutant:nth-child(n+4) { border-top: 1px solid rgba(126,151,187,.28); }
 .anno-weather-ui .awu-pollutant__name {
   color: #46587c;
   font-size: 16.5px;
@@ -436,17 +442,17 @@ export const PAGES_CSS: string = `
 }
 .anno-weather-ui .awu-pollutant__value {
   color: #1a294b;
-  font-size: 28px;
+  font-size: 34px;
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
-.anno-weather-ui .awu-pollutant__value--none { color: #8d9ab3; font-size: 24px; font-weight: 600; }
-.anno-weather-ui .awu-pollutant__unit { color: #6b7b9a; font-size: 13.5px; }
+.anno-weather-ui .awu-pollutant__value--none { color: var(--muted); font-size: 24px; font-weight: 600; }
+.anno-weather-ui .awu-pollutant__caption { color: var(--muted); font-size: 15px; }
 .anno-weather-ui .awu-air__note {
   margin: 0;
-  padding: 0 6px;
-  color: #6b7b9a;
+  padding: 0 24px 22px;
+  color: var(--muted);
   font-size: 14.5px;
   line-height: 20px;
 }
@@ -491,7 +497,7 @@ export const PAGES_CSS: string = `
   white-space: nowrap;
 }
 .anno-weather-ui .awu-setting__desc {
-  color: #6b7b9a;
+  color: var(--muted);
   font-size: 15px;
   line-height: 20px;
 }
@@ -510,7 +516,7 @@ export const PAGES_CSS: string = `
   background: #eef3fd;
 }
 .anno-weather-ui .awu-seg__btn {
-  height: 36px;
+  height: 44px;
   padding: 0 16px;
   border-radius: 9px;
   color: #46587c;
@@ -521,21 +527,21 @@ export const PAGES_CSS: string = `
   cursor: pointer;
   transition: color 140ms ease, background-color 140ms ease;
 }
-.anno-weather-ui .awu-seg__btn:hover { color: #2e4978; }
+.anno-weather-ui .awu-seg__btn:not(.awu-seg__btn--active):hover { color: #2e4978; }
 .anno-weather-ui .awu-seg__btn:focus-visible {
   outline: 2px solid #2a70e9;
   outline-offset: 2px;
 }
 .anno-weather-ui .awu-seg__btn--active {
-  background: linear-gradient(180deg, #2c7af5 0%, #1c69ee 100%);
+  background: #105ecb;
   box-shadow: 0 3px 8px rgba(35, 111, 238, 0.24);
   color: #fff;
   font-weight: 600;
 }
 .anno-weather-ui .awu-setting__note {
   margin: 0;
-  padding: 0 6px;
-  color: #6b7b9a;
+  padding: 0 24px;
+  color: var(--muted);
   font-size: 14.5px;
   line-height: 20px;
 }
@@ -549,12 +555,12 @@ const PAGES_DEFS_HTML =
   '<svg class="awu-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">' +
   "<defs>" +
   '<linearGradient id="awuAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">' +
-  '<stop offset="0%" stop-color="#d3e7fe" stop-opacity="0.95"/>' +
-  '<stop offset="100%" stop-color="#eaf2fe" stop-opacity="0.55"/>' +
+  '<stop offset="0%" stop-color="var(--low)" stop-opacity=".24"/>' +
+  '<stop offset="100%" stop-color="var(--low)" stop-opacity=".015"/>' +
   "</linearGradient>" +
   '<linearGradient id="awuBarGrad" x1="0%" y1="0%" x2="0%" y2="100%">' +
-  '<stop offset="0%" stop-color="#74b9ff"/>' +
-  '<stop offset="100%" stop-color="#3d86f6"/>' +
+  '<stop offset="0%" stop-color="var(--low)" stop-opacity=".82"/>' +
+  '<stop offset="100%" stop-color="var(--low)"/>' +
   "</linearGradient>" +
   "</defs>" +
   "</svg>";
@@ -571,7 +577,7 @@ const SETTING_PAGE_HTML =
   '<div class="awu-setting__row">' +
   '<span class="awu-setting__label">' +
   '<span class="awu-setting__name">天气更新间隔</span>' +
-  '<span class="awu-setting__desc">自动获取最新天气数据的频率</span>' +
+  '<span class="awu-setting__desc">按所选间隔自动刷新天气</span>' +
   "</span>" +
   '<span class="awu-seg" role="group" aria-label="天气更新间隔">' +
   '<button class="awu-seg__btn" type="button" data-setting="refresh" data-value="10">10 分钟</button>' +
@@ -582,7 +588,7 @@ const SETTING_PAGE_HTML =
   '<div class="awu-setting__row">' +
   '<span class="awu-setting__label">' +
   '<span class="awu-setting__name">浮窗天气提醒</span>' +
-  '<span class="awu-setting__desc">在浮窗上轮播「今天较冷 / 今天较热 / 今天有雨」提示</span>' +
+  '<span class="awu-setting__desc">在气温与冷暖、降雨提示之间轮播</span>' +
   "</span>" +
   '<span class="awu-seg" role="group" aria-label="浮窗天气提醒">' +
   '<button class="awu-seg__btn" type="button" data-setting="reminders" data-value="on">开启</button>' +
@@ -620,7 +626,7 @@ const SETTING_PAGE_HTML =
   "</div>" +
   "</div>" +
   '<p class="awu-setting__attribution"></p>' +
-  '<p class="awu-setting__note">设置修改后立即生效，并保存在插件本地存储中，重新打开后自动回显。</p>' +
+  '<p class="awu-setting__note">更改立即生效，设置保存在本机。</p>' +
   "</div>" +
   "</section>";
 
@@ -633,7 +639,7 @@ export const PAGES_MARKUP: string =
 
 const FOOTER_CAP_MARKER = '<div class="footer-cap"';
 const TOPBAR_END_MARKER = "</header>";
-const SCROLL_OPEN = '<div class="awu-scroll"><div class="awu-scroll__inner">';
+const SCROLL_OPEN = '<div class="awu-scroll" tabindex="0" role="region" aria-label="天气详情"><div class="awu-scroll__inner">';
 const SCROLL_CLOSE = "</div></div>";
 
 /**
@@ -696,7 +702,15 @@ function emptyState(title: string, desc: string): string {
 // 未来
 // ---------------------------------------------------------------------------
 
-function futureRow(day: DayView): string {
+function futureRow(day: DayView, low: number, high: number): string {
+  const min = finiteOrNull(day.min);
+  const max = finiteOrNull(day.max);
+  let range = "";
+  if (min !== null && max !== null && max >= min) {
+    const left = high === low ? 50 : (min - low) * 100 / (high - low);
+    const width = high === low ? 0 : (max - min) * 100 / (high - low);
+    range = `<i style="left:${left}%;width:${width}%"></i>`;
+  }
   const sym = hourSymbol(day.icon);
   return (
     `<li class="awu-day${day.isToday ? " awu-day--today" : ""}">` +
@@ -711,7 +725,7 @@ function futureRow(day: DayView): string {
     `<span class="awu-day__rain">${escapeHtml(day.precipText)}</span>` +
     '<span class="awu-day__temps">' +
     `<span class="awu-day__min">${escapeHtml(day.minText)}</span>` +
-    '<i class="awu-day__slash">/</i>' +
+    `<span class="awu-range" aria-hidden="true">${range}</span>` +
     `<span class="awu-day__max">${escapeHtml(day.maxText)}</span>` +
     "</span>" +
     "</li>"
@@ -733,14 +747,17 @@ export function renderFuturePage(view: WeatherView): string {
       "</div>"
     );
   }
-  const rows = days.map(futureRow).join("");
+  const temps = days.flatMap(day => [day.min, day.max]).filter((v): v is number => finiteOrNull(v) !== null);
+  const low = Math.min(...temps);
+  const high = Math.max(...temps);
+  const rows = days.map(day => futureRow(day, low, high)).join("");
   return (
     '<div class="awu-future">' +
     '<div class="awu-card">' +
     '<div class="awu-card__head">' +
     '<svg class="awu-card__svg" viewBox="0 0 26 24" aria-hidden="true"><use href="#u-calendar"/></svg>' +
     `<h2 class="awu-card__title">未来 ${days.length} 天</h2>` +
-    '<span class="awu-card__meta">最低 / 最高</span>' +
+    '<span class="awu-card__meta awu-future__labels"><span>最低</span><span>最高</span></span>' +
     "</div>" +
     `<ul class="awu-days">${rows}</ul>` +
     "</div>" +
@@ -818,7 +835,7 @@ function roundLabel(value: number): string {
 
 /** 纵轴刻度标签：跨度小时保留 1 位小数，避免多行刻度重复（如 13°/13°/12°） */
 function axisLabel(value: number, span: number): string {
-  return span >= 2 ? `${Math.round(value)}°` : `${value.toFixed(1)}°`;
+  return span >= 2 && Number.isInteger(value) ? `${Math.round(value)}°` : `${value.toFixed(1)}°`;
 }
 
 /** 纵轴刻度：跨度 < 2 时只有上下两条线（不挤占绘图区） */
@@ -847,8 +864,8 @@ function hourlyTempChart(hours: HourView[]): string {
   }
   if (points.length < 2) return '<div class="awu-chart-empty">数据不足，暂无法绘制趋势</div>';
 
-  const left = 46;
-  const right = 14;
+  const left = 80;
+  const right = 30;
   const n = hours.length;
   const xOf = (i: number): number =>
     left +
@@ -876,14 +893,14 @@ function hourlyTempChart(hours: HourView[]): string {
   for (const segment of segments) {
     if (segment.length === 1) continue;
     charts.push(
-      `<path d="${smoothPath(segment, xOf, yOf)}" fill="none" stroke="#3d86f6" stroke-width="2.4" stroke-linecap="round"/>`,
+      `<path d="${smoothPath(segment, xOf, yOf)}" fill="none" stroke="var(--low)" stroke-width="2.4" stroke-linecap="round"/>`,
     );
   }
 
   const dots = points
     .map(
       (p) =>
-        `<circle cx="${xOf(p.index).toFixed(1)}" cy="${yOf(p.value).toFixed(1)}" r="4.2" fill="#2170f2" stroke="#f8fbff" stroke-width="1.4"/>`,
+        `<circle cx="${xOf(p.index).toFixed(1)}" cy="${yOf(p.value).toFixed(1)}" r="4.2" fill="var(--low)" stroke="#f8fbff" stroke-width="1.4"/>`,
     )
     .join("");
   const valueLabels = points
@@ -902,14 +919,14 @@ function hourlyTempChart(hours: HourView[]): string {
   const gridYs = span < 2 ? [yOf(scaleMax), yOf(scaleMin)] : [yOf(scaleMax), yOf((scaleMax + scaleMin) / 2), yOf(scaleMin)];
 
   return (
-    `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="逐小时温度趋势">` +
+    `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="逐小时温度趋势，${escapeHtml(hours.map(h => h.label + (h.temperature === null ? "缺测" : roundLabel(h.temperature))).join("，"))}">` +
     gridLines(gridYs, left, CHART_W - right) +
     area +
     charts.join("") +
-    `<g fill="#2170f2" stroke="#f8fbff" stroke-width="1.4">${dots}</g>` +
-    `<g fill="#1c2b4d" font-size="15" font-weight="600" text-anchor="middle">${valueLabels}</g>` +
-    `<g fill="#6b7b9a" font-size="14" text-anchor="middle">${xLabels}</g>` +
-    `<g fill="#8a99b5" font-size="13" text-anchor="end">${axisTicks(scaleMin, scaleMax, yOf, left, span)}</g>` +
+    `<g fill="var(--low)" stroke="#f8fbff" stroke-width="1.4">${dots}</g>` +
+    `<g class="awu-line-labels" font-size="16" font-weight="600" text-anchor="middle">${valueLabels}</g>` +
+    `<g font-size="14" text-anchor="middle">${xLabels}</g>` +
+    `<g font-size="13" text-anchor="end">${axisTicks(scaleMin, scaleMax, yOf, left, span)}</g>` +
     "</svg>"
   );
 }
@@ -930,8 +947,8 @@ function dailyTempChart(days: DayView[]): string {
     return '<div class="awu-chart-empty">暂无每日温度数据</div>';
   }
 
-  const left = 56;
-  const right = 14;
+  const left = 80;
+  const right = 30;
   const xOf = (i: number): number =>
     left +
     CHART_SIDE_INSET +
@@ -963,14 +980,14 @@ function dailyTempChart(days: DayView[]): string {
     .map((p) => {
       const y = yOf(p.value);
       const ly = y - 9 < 13 ? y + 18 : y - 9;
-      return `<text x="${xOf(p.index).toFixed(1)}" y="${ly.toFixed(1)}" fill="#1c2b4d">${roundLabel(p.value)}</text>`;
+      return `<text x="${xOf(p.index).toFixed(1)}" y="${ly.toFixed(1)}">${roundLabel(p.value)}</text>`;
     })
     .join("");
   // 最低温标签在点下方（绘图区底部到横轴标签之间留了足够空位，不会压到「今天/明天」）
   const minLabels = minPoints
     .map(
       (p) =>
-        `<text x="${xOf(p.index).toFixed(1)}" y="${(yOf(p.value) + 16).toFixed(1)}" font-size="13" fill="#6b7b9a">${roundLabel(p.value)}</text>`,
+        `<text x="${xOf(p.index).toFixed(1)}" y="${(yOf(p.value) + 16).toFixed(1)}" font-size="14">${roundLabel(p.value)}</text>`,
     )
     .join("");
   const xLabels = days
@@ -982,14 +999,14 @@ function dailyTempChart(days: DayView[]): string {
   const gridYs = span < 2 ? [yOf(scaleMax), yOf(scaleMin)] : [yOf(scaleMax), yOf((scaleMax + scaleMin) / 2), yOf(scaleMin)];
 
   return (
-    `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="未来 ${n} 日气温趋势">` +
+    `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="未来 ${n} 日气温趋势，${escapeHtml(days.map(d => d.tagText + d.minText + "至" + d.maxText).join("，"))}">` +
     gridLines(gridYs, left, CHART_W - right) +
-    line(maxPoints, "#3d86f6") +
-    line(minPoints, "#9bc0f5") +
+    line(maxPoints, "var(--high)") +
+    `<g class="awu-low">${line(minPoints, "var(--low)")}</g>` +
     `<g font-size="14" font-weight="600" class="awu-line-labels" text-anchor="middle">${maxLabels}${minLabels}</g>` +
-    `<g>${dots(maxPoints, "#2170f2")}${dots(minPoints, "#7fb0f2")}</g>` +
-    `<g fill="#6b7b9a" font-size="14" text-anchor="middle">${xLabels}</g>` +
-    `<g fill="#8a99b5" font-size="13" text-anchor="end">${axisTicks(scaleMin, scaleMax, yOf, left, span)}</g>` +
+    `<g>${dots(maxPoints, "var(--high)")}${dots(minPoints, "var(--low)")}</g>` +
+    `<g font-size="14" text-anchor="middle">${xLabels}</g>` +
+    `<g font-size="13" text-anchor="end">${axisTicks(scaleMin, scaleMax, yOf, left, span)}</g>` +
     "</svg>"
   );
 }
@@ -1001,10 +1018,10 @@ function dailyPrecipChart(days: DayView[]): string {
   if (n === 0 || probs.every((p) => p === null)) {
     return '<div class="awu-chart-empty">暂无降水概率数据</div>';
   }
-  const left = 44;
-  const right = 16;
+  const left = 80;
+  const right = 30;
   const top = CHART_TOP;
-  const slot = (CHART_W - left - right - CHART_SIDE_INSET * 2) / n;
+  const slot = (CHART_W - left - right - CHART_SIDE_INSET * 2) / Math.max(1, n - 1);
   const barW = Math.min(42, Math.max(18, slot * 0.46));
   const maxProb = Math.max(0, ...probs.map((p) => (p === null ? 0 : p)));
   const scaleMax = maxProb <= 50 ? 50 : 100;
@@ -1014,11 +1031,11 @@ function dailyPrecipChart(days: DayView[]): string {
   const valueLabels: string[] = [];
   const xLabels: string[] = [];
   for (let i = 0; i < n; i += 1) {
-    const cx = left + CHART_SIDE_INSET + slot * i + slot / 2;
+    const cx = left + CHART_SIDE_INSET + slot * i;
     const prob = probs[i];
     if (prob !== null) {
       const y = yOf(prob);
-      const height = Math.max(3, CHART_PLOT_BOTTOM - y);
+      const height = CHART_PLOT_BOTTOM - y;
       bars.push(
         `<rect x="${(cx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${height.toFixed(1)}" rx="6" fill="url(#awuBarGrad)"/>`,
       );
@@ -1037,12 +1054,12 @@ function dailyPrecipChart(days: DayView[]): string {
     )
     .join("");
   return (
-    `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="每日降水概率趋势">` +
+    `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="每日降水概率趋势，${escapeHtml(days.map(d => d.tagText + d.precipText).join("，"))}">` +
     gridLines([yOf(scaleMax), yOf(scaleMax / 2), CHART_PLOT_BOTTOM], left, CHART_W - right) +
     bars.join("") +
     `<g font-size="14" font-weight="600" fill="#24365c" class="awu-bar-labels" text-anchor="middle">${valueLabels.join("")}</g>` +
-    `<g fill="#6b7b9a" font-size="14" text-anchor="middle">${xLabels.join("")}</g>` +
-    `<g fill="#8a99b5" font-size="13" text-anchor="end">${ticks}</g>` +
+    `<g font-size="14" text-anchor="middle">${xLabels.join("")}</g>` +
+    `<g font-size="13" text-anchor="end">${ticks}</g>` +
     "</svg>"
   );
 }
@@ -1102,7 +1119,7 @@ export function renderTrendPage(view: WeatherView): string {
 
 const AQI_SCALE_BOUNDS = [0, 50, 100, 150, 200, 300, 500];
 const AQI_SCALE_CLASSES = ["great", "good", "light", "medium", "heavy", "severe"];
-const AQI_SCALE_TICKS = ["0", "50", "100", "150", "200", "300"];
+
 
 /** AQI 数值在 6 段量表上的位置（百分比）；无数据返回 null（不画指针） */
 function aqiMarkerPercent(aqi: number | null): number | null {
@@ -1129,7 +1146,10 @@ export function renderAirPage(view: WeatherView): string {
     marker === null
       ? ""
       : `<span class="awu-air__marker" style="left: ${marker.toFixed(1)}%"></span>`;
-  const ticks = AQI_SCALE_TICKS.map((tick) => `<span>${tick}</span>`).join("");
+  const ticks = AQI_SCALE_BOUNDS.map((tick) => `<span>${tick}</span>`).join("");
+  const names: Record<string, string> = {
+    pm25: "细颗粒物", pm10: "可吸入颗粒物", o3: "臭氧", no2: "二氧化氮", so2: "二氧化硫", co: "一氧化碳",
+  };
   const tiles = air.pollutants
     .map((item) => {
       const none = item.valueText === "—";
@@ -1137,7 +1157,7 @@ export function renderAirPage(view: WeatherView): string {
         '<div class="awu-pollutant">' +
         `<span class="awu-pollutant__name">${escapeHtml(item.name)}</span>` +
         `<span class="awu-pollutant__value${none ? " awu-pollutant__value--none" : ""}">${escapeHtml(item.valueText)}</span>` +
-        '<span class="awu-pollutant__unit">μg/m³</span>' +
+        `<span class="awu-pollutant__caption">${escapeHtml(names[item.key] ?? "")}</span>` +
         "</div>"
       );
     })
@@ -1161,15 +1181,22 @@ export function renderAirPage(view: WeatherView): string {
     `<div class="awu-air__scale" aria-hidden="true">${segs}${markerHtml}</div>` +
     `<div class="awu-air__ticks" aria-hidden="true">${ticks}</div>` +
     "</div>" +
-    '<div class="awu-card awu-air__pollutants">' +
+    '<div class="awu-card awu-air__grades">' +
+    ["优", "良", "轻度污染", "中度污染", "重度污染", "严重污染"].map((name, i) => {
+      const level = AQI_SCALE_CLASSES[i];
+      const range = i === 5 ? "大于 300" : `${AQI_SCALE_BOUNDS[i] + (i ? 1 : 0)}–${AQI_SCALE_BOUNDS[i+1]}`;
+      return `<div class="awu-air__grade"><i class="awu-air__seg--${level}"></i>${name}${air.level === level ? "<b>当前</b>" : ""}<span>${range}</span></div>`;
+    }).join("") +
+    "</div>" +
+    '<details class="awu-card awu-air__pollutants"><summary>污染物浓度与指数计算方式</summary>' +
     '<div class="awu-card__head">' +
     '<i class="bi bi-leaf-fill awu-card__bi awu-card__bi--grad" aria-hidden="true"></i>' +
     '<h2 class="awu-card__title">污染物浓度</h2>' +
     '<span class="awu-card__meta">单位 μg/m³</span>' +
     "</div>" +
     `<div class="awu-air__grid">${tiles}</div>` +
-    "</div>" +
     '<p class="awu-air__note">AQI 按中国标准（HJ 633-2012）由六项污染物分指数取最大值：PM2.5 / PM10 用 24 小时平均表，O₃ / NO₂ / SO₂ / CO 用 1 小时平均表；污染物缺失时显示「—」。</p>' +
+    "</details>" +
     "</div>"
   );
 }

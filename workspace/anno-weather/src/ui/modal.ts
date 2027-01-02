@@ -92,6 +92,7 @@ export const MODAL_SCROLL_CSS: string = `
 /* ---- 详情 Modal 滚动布局（追加在负责人 CSS 之后，只补布局，不改视觉） ---- */
 #anno-weather-ui-host {
   display: flex;
+  align-items: center;
   flex-direction: column;
   height: 100%;
   min-height: 0;
@@ -176,14 +177,15 @@ interface ModalRefs {
   headlineTemp: AnnoElement | null;
   headlineRange: AnnoElement | null;
   mainProb: AnnoElement | null;
-  mainSum: AnnoElement | null;
+
   mainFeels: AnnoElement | null;
   mainFeelsSub: AnnoElement | null;
   mainWind: AnnoElement | null;
   mainWindSub: AnnoElement | null;
   mainAir: AnnoElement | null;
   mainAirSub: AnnoElement | null;
-  mainHumidity: AnnoElement | null;
+  mainUv: AnnoElement | null;
+  mainUvSub: AnnoElement | null;
   mainNote: AnnoElement | null;
   cityEl: AnnoElement | null;
   mainWindow: AnnoElement | null;
@@ -194,6 +196,8 @@ interface ModalRefs {
   warnBadgeEl: AnnoElement | null;
   warnTitleEl: AnnoElement | null;
   warnMetaEl: AnnoElement | null;
+  warnDetail: AnnoElement | null;
+  alertToggle: AnnoElement | null;
   alertSection: AnnoElement | null;
   alertDetailEl: AnnoElement | null;
   alertSrcEl: AnnoElement | null;
@@ -356,14 +360,15 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       headlineTemp: await container.querySelector(".awc-hero__temp"),
       headlineRange: await container.querySelector(".awc-hero__range"),
       mainProb: await container.querySelector(".awc-main__big--prob"),
-      mainSum: await container.querySelector(".awc-main__sum--precip"),
+
       mainFeels: await container.querySelector(".awc-main__v--feels"),
       mainFeelsSub: await container.querySelector(".awc-main__s--feels"),
       mainWind: await container.querySelector(".awc-main__v--wind"),
       mainWindSub: await container.querySelector(".awc-main__s--wind"),
       mainAir: await container.querySelector(".awc-main__v--air"),
       mainAirSub: await container.querySelector(".awc-main__s--air"),
-      mainHumidity: await container.querySelector(".awc-main__v--humidity"),
+    mainUv: await container.querySelector(".awc-main__v--uv"),
+    mainUvSub: await container.querySelector(".awc-main__s--uv"),
       mainNote: await container.querySelector(".awc-main__note--state"),
       cityEl: await container.querySelector(".awc-hero__city"),
       mainWindow: await container.querySelector(".awc-main__window--precip"),
@@ -374,6 +379,8 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       warnBadgeEl: await container.querySelector(".awc-warnbar__badge"),
       warnTitleEl: await container.querySelector(".awc-warnbar__title"),
       warnMetaEl: await container.querySelector(".awc-warnbar__meta"),
+      warnDetail: await container.querySelector(".awc-warnbar__detail"),
+      alertToggle: await container.querySelector(".awc-alert-toggle"),
       alertSection: await container.querySelector(".alert"),
       alertDetailEl: await container.querySelector(".awc-alert-detail"),
       alertSrcEl: await container.querySelector(".awc-alert-src"),
@@ -425,6 +432,9 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     try {
       const next = await r.container.createElement("div");
       await next.addClass("awu-scroll");
+      await next.setAttribute("tabindex", "0");
+      await next.setAttribute("role", "region");
+      await next.setAttribute("aria-label", "天气详情");
       await next.appendChild(r.scrollInner);
       await r.mainEl.appendChild(next);
       await r.scrollArea.remove();
@@ -540,11 +550,10 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       const off = await alertEl.addEventListener("click", () => {
         void (async () => {
           if ((await alertEl.getAttribute("data-expandable")) !== "1") return;
-          if (await alertEl.hasClass("alert--expanded")) {
-            await alertEl.removeClass("alert--expanded");
-          } else {
-            await alertEl.addClass("alert--expanded");
-          }
+          const expanded = await alertEl.hasClass("alert--expanded");
+          if (expanded) await alertEl.removeClass("alert--expanded");
+          else await alertEl.addClass("alert--expanded");
+          await r.alertToggle?.setAttribute("aria-expanded", String(!expanded));
         })().catch((error) => {
           anno.logger.warn("weather 展开预警正文失败", errorText(error));
         });
@@ -625,28 +634,24 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
               : CHART_TOP_Y + ((max - t) / span) * (CHART_BOTTOM_Y - CHART_TOP_Y);
         }
       }
-      // 缺失点借用最近的有效点高度，只用于保持曲线连续（不会写成界面数值）
-      for (let i = 0; i < HOUR_COUNT; i += 1) {
-        if (temps[i] !== null) continue;
-        let left = i - 1;
-        while (left >= 0 && temps[left] === null) left -= 1;
-        let right = i + 1;
-        while (right < HOUR_COUNT && temps[right] === null) right += 1;
-        if (left >= 0) ys[i] = ys[left];
-        else if (right < HOUR_COUNT) ys[i] = ys[right];
-      }
     }
 
-    let line = `M 5 ${ys[0].toFixed(2)} L ${CHART_X[0]} ${ys[0].toFixed(2)}`;
-    for (let i = 1; i < HOUR_COUNT; i += 1) {
-      const x0 = CHART_X[i - 1];
-      const x1 = CHART_X[i];
-      const cx1 = x0 + (x1 - x0) / 3;
-      const cx2 = x1 - (x1 - x0) / 3;
-      line += ` C ${cx1} ${ys[i - 1].toFixed(2)} ${cx2} ${ys[i].toFixed(2)} ${x1} ${ys[i].toFixed(2)}`;
+    // 缺测处断开折线，只有完整序列才铺底色。
+    let line = "";
+    for (let i = 0; i < HOUR_COUNT; i += 1) {
+      if (temps[i] === null) continue;
+      const x = CHART_X[i];
+      const y = ys[i].toFixed(2);
+      if (i === 0 || temps[i - 1] === null) {
+        line += ` M ${x} ${y}`;
+      } else {
+        const step = (x - CHART_X[i - 1]) / 3;
+        line += ` C ${x - 2 * step} ${ys[i - 1].toFixed(2)} ${x - step} ${y} ${x} ${y}`;
+      }
     }
-    line += ` L 711 ${ys[HOUR_COUNT - 1].toFixed(2)}`;
-    const area = `${line} L 711 ${CHART_BOTTOM} L 5 ${CHART_BOTTOM} Z`;
+    const area = valid.length === HOUR_COUNT
+      ? `${line} L ${CHART_X[HOUR_COUNT - 1]} ${CHART_BOTTOM} L ${CHART_X[0]} ${CHART_BOTTOM} Z`
+      : "";
 
     await r.chartPaths[0].setAttribute("d", area);
     await r.chartPaths[1].setAttribute("d", line);
@@ -701,7 +706,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     }
     if (r.headlinePill) await r.headlinePill.setTextContent(view.headline.pill);
     if (r.headlineRange) await r.headlineRange.setTextContent(view.headline.rangeText);
-    // ---- 首屏主卡（降水 + 体感 / 风力 / 空气质量 / 湿度）----
+    // ---- 首屏主卡（降水 + 体感 / 风力 / 空气质量 / 紫外线）----
     if (r.mainProb) {
       await r.mainProb.setTextContent(view.mainCard.precipProbText);
       await r.mainProb.setAttribute(
@@ -709,25 +714,30 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
         `未来 6 小时降水概率最高 ${view.mainCard.precipProbText}`,
       );
     }
-    if (r.mainSum) await r.mainSum.setTextContent(view.mainCard.precipSumText);
+
     if (r.mainFeels) await r.mainFeels.setTextContent(view.mainCard.feelsText);
     if (r.mainFeelsSub) await r.mainFeelsSub.setTextContent(view.mainCard.feelsSub);
     if (r.mainWind) await r.mainWind.setTextContent(view.mainCard.windText);
     if (r.mainWindSub) await r.mainWindSub.setTextContent(view.mainCard.windSub);
     if (r.mainAir) await r.mainAir.setTextContent(view.mainCard.airText);
     if (r.mainAirSub) await r.mainAirSub.setTextContent(view.mainCard.airSub);
-    if (r.mainHumidity) await r.mainHumidity.setTextContent(view.mainCard.humidityText);
+  if (r.mainUv) await r.mainUv.setTextContent(view.mainCard.uvText);
+  if (r.mainUvSub) await r.mainUvSub.setTextContent(view.mainCard.uvSub);
     if (r.mainNote) await r.mainNote.setTextContent(view.mainCard.note);
     if (r.cityEl) await r.cityEl.setTextContent(view.settings.locationText);
     if (r.mainWindow) await r.mainWindow.setTextContent(view.mainCard.precipWindowText);
 
     // 未来 6 小时逐小时降水概率柱（柱高 + 百分比 + 小时标签）
+    const peakRain = view.mainCard.peakProbability;
     for (let i = 0; i < HOUR_COUNT; i += 1) {
       const hour = view.hours[i];
       const prob = hour && hour.precipProbability !== null ? Math.round(hour.precipProbability) : null;
-      if (r.pbarPcts[i]) await r.pbarPcts[i].setTextContent(prob === null ? "" : `${prob}%`);
+      if (r.pbarPcts[i]) {
+        await r.pbarPcts[i].setTextContent(prob === null ? "—" : `${prob}%`);
+        await r.pbarPcts[i].setAttribute("data-peak", peakRain !== null && hour?.precipProbability === peakRain ? "1" : "0");
+      }
       if (r.pbarFills[i]) {
-        await r.pbarFills[i].setStyle("height", prob === null ? "0%" : `${Math.max(prob, 4)}%`);
+        await r.pbarFills[i].setStyle("height", prob === null ? "0%" : `${prob}%`);
       }
       if (r.pbarHours[i]) await r.pbarHours[i].setTextContent(hour ? hour.label : "—");
     }
@@ -746,6 +756,8 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     }
     if (r.warnTitleEl) await r.warnTitleEl.setTextContent(view.heroAlert.title);
     if (r.warnMetaEl) await r.warnMetaEl.setTextContent(view.heroAlert.timeText);
+    if (r.warnDetail) await r.warnDetail.setTextContent(view.alertDetailText);
+    if (!view.heroAlert.show) await r.warnbarEl?.removeAttribute("open");
 
     // ---- 天气情景（铺满首屏的背景层，只按天气档位与昼夜切换，不重建 DOM） ----
     const tone =
@@ -788,6 +800,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       await r.alertSection.setAttribute("data-expandable", view.alertDetailText ? "1" : "0");
       if (!view.alertDetailText && (await r.alertSection.hasClass("alert--expanded"))) {
         await r.alertSection.removeClass("alert--expanded");
+        await r.alertToggle?.setAttribute("aria-expanded", "false");
       }
     }
     if (r.alertSrcEl) {
@@ -798,7 +811,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     // ---- 未来 6 小时 ----
     for (let i = 0; i < HOUR_COUNT; i += 1) {
       const hour = view.hours[i];
-      const sym = hourSymbol(hour.icon);
+      const sym = hourSymbol(hour.icon, hour.night);
       const tall = sym.tall === true;
       if (r.hourLabels[i]) await r.hourLabels[i].setTextContent(hour.label);
       if (r.hourTemps[i]) {

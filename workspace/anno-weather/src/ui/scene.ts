@@ -19,7 +19,6 @@
 /** 大温度区（叠在情景上部；城市 / 温度 / 天气词 / 最高最低顺序由布局 CSS flex order 决定） */
 export const SCENE_HERO_MARKUP: string =
   `<div class="awc-hero">` +
-  `<div class="awc-hero__scrim" aria-hidden="true"></div>` +
   `<div class="awc-hero__stack">` +
   `<span class="awc-hero__city">海口</span>` +
   `<span class="awc-hero__pill">—</span>` +
@@ -71,13 +70,13 @@ export const SCENE_CSS: string = `
 .anno-weather-ui .weather-ui[data-tab="2"],
 .anno-weather-ui .weather-ui[data-tab="3"],
 .anno-weather-ui .weather-ui[data-tab="4"] {
-  background: #eef3fb;
+  background: linear-gradient(155deg, #d7e7fa, #ecf3fc 46%, #e1eaf8);
 }
 .anno-weather-ui .weather-ui[data-tab="1"][data-tone="dark"],
 .anno-weather-ui .weather-ui[data-tab="2"][data-tone="dark"],
 .anno-weather-ui .weather-ui[data-tab="3"][data-tone="dark"],
 .anno-weather-ui .weather-ui[data-tab="4"][data-tone="dark"] {
-  background: #17263f;
+  background: linear-gradient(150deg, #193458, #10243f 42%, #0c1a30);
 }
 .anno-weather-ui .weather-ui > .awu-scroll {
   z-index: 1;
@@ -107,14 +106,14 @@ export const SCENE_CSS: string = `
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(90% 38% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 70%),
-    radial-gradient(110% 34% at 50% 98%, rgba(255, 247, 226, 0.34) 0%, rgba(255, 247, 226, 0) 72%);
+    radial-gradient(90% 55% at 82% 52%, rgba(255,245,217,.36), transparent 70%),
+    linear-gradient(to top, rgba(255,248,231,.45), transparent 42%);
 }
 .anno-weather-ui .awc-scene[data-wx="clear"] .awc-sky {
   background: linear-gradient(180deg, #1d74db 0%, #3e98ec 40%, #86c8f7 74%, #d5efff 100%);
 }
 .anno-weather-ui .awc-scene[data-wx="partly"] .awc-sky {
-  background: linear-gradient(180deg, #2a7ad4 0%, #5da4e6 42%, #a7d4f3 76%, #dff1fc 100%);
+  background: linear-gradient(165deg, #094aab, #287fce 28%, #81c5fa 47%, #589ee0 64%, #99d8f6 83%, #ffddbd);
 }
 .anno-weather-ui .awc-scene[data-wx="overcast"] .awc-sky {
   background: linear-gradient(180deg, #667d99 0%, #8ea2ba 42%, #c2d0df 78%, #dfe8f0 100%);
@@ -141,7 +140,7 @@ export const SCENE_CSS: string = `
   background: linear-gradient(180deg, #6f8cab 0%, #9cb8d4 52%, #d6e5f2 100%);
 }
 .anno-weather-ui .awc-scene[data-night="1"] .awc-sky {
-  background: linear-gradient(180deg, #081325 0%, #122747 46%, #24446e 80%, #3a5d87 100%);
+  background: linear-gradient(180deg, #070f29, #18376b 28%, #485f99 45%, #1c406f 67%, #121d3d);
 }
 .anno-weather-ui .awc-scene[data-night="1"] .awc-sky::after {
   background: radial-gradient(80% 32% at 50% 100%, rgba(92, 130, 182, 0.24) 0%, rgba(92, 130, 182, 0) 72%);
@@ -166,6 +165,7 @@ export const SCENE_CSS: string = `
 .anno-weather-ui .awc-scene[data-night="1"][data-wx="clear"] .awc-stars,
 .anno-weather-ui .awc-scene[data-night="1"][data-wx="partly"] .awc-stars { opacity: 1; }
 
+
 .anno-weather-ui .awc-sun,
 .anno-weather-ui .awc-moon { position: absolute; border-radius: 50%; opacity: 0; transition: opacity 0.4s; }
 /* 太阳位置由 NOAA 公式计算（src/weather/sun.ts），modal applyData 写 left/top 百分比。
@@ -178,12 +178,12 @@ export const SCENE_CSS: string = `
   content: ""; position: absolute; left: 50%; top: 50%;
   width: 58px; height: 58px; margin: -29px 0 0 -29px;
   border-radius: 50%;
-  background: radial-gradient(circle at 45% 40%, #fffdf2 0%, #fff4c2 52%, #ffe08a 100%);
-  box-shadow: 0 0 24px 8px rgba(255, 236, 165, 0.55);
+  background: radial-gradient(circle at 45% 40%, #fffffa 0%, #fffde7 64%, #fff4bc 100%);
+  box-shadow: 0 0 12px 4px #fff9da, 0 0 42px 18px #ffdf98aa, 0 0 96px 60px #fff7cd47;
 }
 .anno-weather-ui .awc-scene[data-sun="0"] .awc-sun { display: none; }
 .anno-weather-ui .awc-moon {
-  right: 92px; top: 92px; width: 120px; height: 120px;
+  right: 56px; top: 87px; width: 120px; height: 120px;
   background: radial-gradient(circle at 50% 50%, rgba(200, 222, 255, 0.3) 0%, rgba(170, 204, 255, 0.1) 45%, rgba(170, 204, 255, 0) 70%);
 }
 .anno-weather-ui .awc-moon::before {
@@ -191,14 +191,14 @@ export const SCENE_CSS: string = `
   width: 46px; height: 46px; margin: -23px 0 0 -23px;
   border-radius: 50%;
   background: radial-gradient(circle at 38% 34%, #ffffff 0%, #e9f1ff 58%, #c6d8f5 100%);
-  box-shadow: 0 0 18px 5px rgba(214, 230, 255, 0.32);
+  -webkit-mask-image: radial-gradient(circle 22px at 72% 29%, transparent 97%, black 103%);
 }
 .anno-weather-ui .awc-scene[data-night="0"][data-wx="clear"] .awc-sun,
 .anno-weather-ui .awc-scene[data-night="0"][data-wx="partly"] .awc-sun { opacity: 1; }
 .anno-weather-ui .awc-scene[data-night="1"][data-wx="clear"] .awc-moon,
 .anno-weather-ui .awc-scene[data-night="1"][data-wx="partly"] .awc-moon { opacity: 1; }
 
-/* ---- 云（五瓣柔和云团，体积感与远近层次，缓慢平移） ---- */
+/* ---- 云（层积云，体积感与远近层次，缓慢平移） ---- */
 .anno-weather-ui .awc-clouds { display: none; }
 .anno-weather-ui .awc-scene[data-wx="partly"] .awc-clouds,
 .anno-weather-ui .awc-scene[data-wx="overcast"] .awc-clouds,
@@ -210,30 +210,49 @@ export const SCENE_CSS: string = `
 .anno-weather-ui .awc-scene[data-wx="clear"] .awc-clouds { display: block; }
 .anno-weather-ui .awc-cloud {
   position: absolute;
-  left: -420px;
-  width: 420px;
-  height: 150px;
-  background:
-    radial-gradient(closest-side, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.78) 46%, rgba(255, 255, 255, 0) 100%) 18% 68% / 50% 56% no-repeat,
-    radial-gradient(closest-side, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.86) 48%, rgba(255, 255, 255, 0) 100%) 40% 46% / 56% 80% no-repeat,
-    radial-gradient(closest-side, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.88) 48%, rgba(255, 255, 255, 0) 100%) 62% 38% / 54% 88% no-repeat,
-    radial-gradient(closest-side, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.74) 46%, rgba(255, 255, 255, 0) 100%) 84% 70% / 46% 52% no-repeat,
-    radial-gradient(closest-side, rgba(246, 250, 255, 0.82) 0%, rgba(246, 250, 255, 0.5) 45%, rgba(246, 250, 255, 0) 100%) 50% 80% / 82% 40% no-repeat;
-  opacity: 0.85;
-  animation: awc-drift 110s linear infinite;
+  --rim: #fffef7;
+  --light: #eaf6ff;
+  --shade: #afd0ef;
+  --base: #699adb;
+  animation: awc-drift 78s ease-in-out infinite alternate;
 }
-.anno-weather-ui .awc-scene[data-wx="clear"] .awc-cloud { opacity: 0.5; }
-.anno-weather-ui .awc-cloud--a { top: 58px; width: 460px; height: 164px; animation-duration: 105s; }
-.anno-weather-ui .awc-cloud--b { top: 196px; width: 380px; height: 136px; animation-duration: 142s; animation-delay: -52s; opacity: 0.62; }
-.anno-weather-ui .awc-cloud--c { top: 16px; width: 340px; height: 120px; animation-duration: 168s; animation-delay: -96s; opacity: 0.42; }
-.anno-weather-ui .awc-cloud--d { top: 396px; width: 520px; height: 180px; animation-duration: 186s; animation-delay: -130s; opacity: 0.32; }
-.anno-weather-ui .awc-scene[data-wx="overcast"] .awc-cloud { opacity: 0.92; }
-.anno-weather-ui .awc-scene[data-wx="rain"] .awc-cloud,
-.anno-weather-ui .awc-scene[data-wx="heavy-rain"] .awc-cloud,
-.anno-weather-ui .awc-scene[data-wx="thunder"] .awc-cloud { opacity: 0.72; }
-
+/* 多个遮罩合成连续云缘，前后两层分别受光。仅移动外层。 */
+.anno-weather-ui .awc-cloud::before,
+.anno-weather-ui .awc-cloud::after {
+  content: ""; position: absolute; inset: 0;
+  -webkit-mask-image:
+    radial-gradient(ellipse 22% 43% at 26% 51%, black 92%, transparent 100%),
+    radial-gradient(ellipse 14% 29% at 42% 54%, black 91%, transparent 100%),
+    radial-gradient(ellipse 9% 15% at 54% 60%, black 89%, transparent 100%),
+    radial-gradient(ellipse 12% 21% at 61% 70%, black 88%, transparent 100%),
+    radial-gradient(ellipse 8% 11% at 73% 76%, black 84%, transparent 100%),
+    radial-gradient(ellipse 42% 14% at 48% 85%, black 78%, transparent 100%);
+  background:
+    radial-gradient(ellipse 24% 43% at 20% 57%, var(--shade) 16%, var(--light) 78%, transparent 100%),
+    radial-gradient(ellipse 16% 31% at 39% 61%, var(--shade), var(--light) 83%, transparent),
+    radial-gradient(ellipse 17% 27% at 59% 79%, var(--shade), var(--light) 85%, transparent),
+    linear-gradient(162deg,var(--rim) 53%,var(--light) 67%,var(--shade) 87%,var(--base));
+}
+.anno-weather-ui .awc-cloud::after {
+  inset: 37% 12% -10% -5%;
+  background: linear-gradient(172deg,var(--rim) 15%,var(--light) 35%,var(--shade) 68%,var(--base));
+}
+.anno-weather-ui .awc-cloud { filter: blur(2px); -webkit-mask-image: linear-gradient(black 60%,transparent 100%); }
+.anno-weather-ui .awc-cloud--a { top: 118px; left: -135px; width: 438px; height: 214px; }
+.anno-weather-ui .awc-cloud--b { top: 212px; right: -168px; width: 490px; height: 156px; animation-duration: 94s; }
+.anno-weather-ui .awc-cloud--b::before, .anno-weather-ui .awc-cloud--b::after,
+.anno-weather-ui .awc-cloud--d::before, .anno-weather-ui .awc-cloud--d::after { transform: scaleX(-1); }
+.anno-weather-ui .awc-cloud--c { top: 256px; left: -160px; width: 614px; height: 182px; animation-duration: 66s; opacity: .68; }
+.anno-weather-ui .awc-cloud--d { top: 290px; right: -95px; width: 540px; height: 140px; animation-duration: 108s; opacity: .56; }
+.anno-weather-ui .awc-scene[data-wx="clear"] .awc-clouds { opacity: .16; }
+.anno-weather-ui .awc-scene[data-wx="overcast"] .awc-clouds,
+.anno-weather-ui .awc-scene[data-wx*="rain"] .awc-clouds,
+.anno-weather-ui .awc-scene[data-wx="thunder"] .awc-clouds { opacity: .43; }
+.anno-weather-ui .awc-scene[data-night="1"] .awc-cloud {
+  --rim: #7598c9; --light: #44639a; --shade: #294678; --base: #1c3059; opacity: .68;
+}
 /* ---- 夜色罩 ---- */
-.anno-weather-ui .awc-night { background: rgba(6, 15, 30, 0.34); opacity: 0; transition: opacity 0.4s; }
+.anno-weather-ui .awc-night { background: rgba(6, 15, 30, 0.12); opacity: 0; transition: opacity 0.4s; }
 .anno-weather-ui .awc-scene[data-night="1"] .awc-night { opacity: 1; }
 
 /* ---- 大温度区（放在 .awc-today 内、随 .awu-scroll 一起滚动；不叠在卡片上） ---- */
@@ -241,11 +260,17 @@ export const SCENE_CSS: string = `
   position: relative;
   flex: 0 0 auto;
   width: 100%;
-  padding: 14px 0 8px;
+  padding: 18px 0 22px;
   pointer-events: none;
   z-index: 2;
 }
-.anno-weather-ui .awc-hero__scrim { display: none; }
+.anno-weather-ui .awc-scene::after {
+  content: "";
+  position: absolute; inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 270px 320px at 50% 253px, rgba(4,44,99,.59), rgba(9,53,113,.39) 49%, transparent 100%);
+}
+.anno-weather-ui .weather-ui[data-tone="dark"] .awc-scene::after { opacity: .25; }
 .anno-weather-ui .awc-hero__stack {
   position: relative;
   display: flex;
@@ -254,47 +279,50 @@ export const SCENE_CSS: string = `
 }
 .anno-weather-ui .awc-hero__city {
   order: 1;
-  color: rgba(255, 255, 255, 0.96);
-  font-size: 17px;
+  color: white;
+  font-size: 20px;
   font-weight: 500;
-  line-height: 22px;
-  letter-spacing: 1.2px;
+  line-height: 27px;
+  letter-spacing: .5px;
   text-shadow: 0 1px 10px rgba(8, 26, 56, 0.32);
   white-space: nowrap;
 }
 .anno-weather-ui .awc-hero__temp {
   order: 2;
-  margin-top: 2px;
+  position: relative;
   color: #fff;
   font-size: 96px;
-  font-weight: 200;
-  line-height: 0.98;
-  letter-spacing: -4px;
+  font-weight: 300;
+  line-height: 1.02;
+  letter-spacing: -.03em;
   text-shadow: 0 4px 28px rgba(10, 32, 70, 0.28);
   font-variant-numeric: tabular-nums;
 }
-.anno-weather-ui .awc-hero__temp .deg { font-weight: 200; }
+.anno-weather-ui .awc-hero__temp .deg {
+  position: absolute; top: .1em; left: 100%; margin-left: .06em;
+  font-size: .55em; line-height: 1;
+}
 .anno-weather-ui .awc-hero__pill {
   order: 3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-top: 3px;
-  color: rgba(255, 255, 255, 0.96);
-  font-size: 17px;
+  color: #fff;
+  font-size: 21px;
   font-weight: 500;
-  line-height: 22px;
+  line-height: 28px;
   letter-spacing: 0.6px;
   text-shadow: 0 1px 10px rgba(8, 26, 56, 0.34);
   white-space: nowrap;
 }
 .anno-weather-ui .awc-hero__range {
   order: 4;
-  margin-top: 2px;
-  color: rgba(255, 255, 255, 0.94);
-  font-size: 14px;
+  margin-top: 4px;
+  color: #fff;
+  font-size: 16px;
   font-weight: 500;
-  line-height: 20px;
+  line-height: 23px;
+  word-spacing: 4px;
   letter-spacing: 0.4px;
   text-shadow: 0 1px 8px rgba(8, 26, 56, 0.32);
   font-variant-numeric: tabular-nums;
@@ -346,8 +374,8 @@ export const SCENE_CSS: string = `
 .anno-weather-ui .awc-scene[data-wx="thunder"] .awc-flash { display: block; animation: awc-flash 11s linear infinite; }
 
 @keyframes awc-drift {
-  from { transform: translateX(0); }
-  to { transform: translateX(1320px); }
+  from { transform: translateX(-24px); }
+  to { transform: translateX(32px); }
 }
 @keyframes awc-rainfall {
   from { background-position: 0 0; }

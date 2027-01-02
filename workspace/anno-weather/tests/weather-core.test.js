@@ -508,15 +508,16 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   assert.deepEqual(viewReady.mainCard, {
     precipProbText: "70%",
     precipSumText: "预计降水量 1.3 mm",
-    precipWindowText: "最早 4时 概率达 50%",
+    precipWindowText: "5时",
+    peakProbability: 70,
     feelsText: "11°",
-    feelsSub: "实际 15°",
+    feelsSub: "比气温低 4°",
     windText: "4 级",
     windSub: "东北风 · 阵风 6 级",
-    airText: "优 44",
-    airSub: "国标 HJ 633",
-    humidityText: "60%",
-    humiditySub: "相对湿度",
+    airText: "优",
+    airSub: "AQI 44",
+    uvText: "—",
+    uvSub: "",
     note: "",
   });
   assert.equal(viewReady.alertCountText, "2 项");
@@ -857,6 +858,22 @@ test("分页渲染：趋势（三张图 / 无数据空状态 / 部分数据不�
   assert.equal(/NaN|undefined/.test(partialHtml), false);
 });
 
+test("视觉读数：零降水不画高度，缺测不画温区、不报完整累计量", () => {
+  const snapshot = sevenDaySnapshot();
+  snapshot.daily[0].precipProbabilityMax = 0;
+  snapshot.daily[0].min = null;
+  snapshot.hourly[1].precipMm = null;
+  snapshot.hourly[1].precipProbability = null;
+  const view = buildWeatherView(readyStateOf(snapshot));
+  assert.equal(view.mainCard.precipSumText, "预计降水量 —");
+  assert.equal(view.mainCard.precipWindowText, "部分时段缺测");
+  assert.equal(view.mainCard.peakProbability, null);
+  assert.match(pages.renderFuturePage(view), /class="awu-range" aria-hidden="true"><\/span>/);
+  const chart = pages.renderTrendPage(view);
+  assert.match(chart, /height="0\.0" rx="6"/);
+  assert.ok(chart.includes('aria-label="每日降水概率趋势，今天降水 0%'));
+});
+
 test("分页渲染：空气（完整 / 缺失）", () => {
   const snapshot = snapshotOf(forecastPayload(), {
     aqi: 44,
@@ -875,6 +892,8 @@ test("分页渲染：空气（完整 / 缺失）", () => {
   assert.ok(html.includes(">44<"));
   assert.ok(html.includes("awu-air__pill--great"));
   assert.ok(html.includes("awu-air__marker"));
+  assert.ok(html.includes([0, 50, 100, 150, 200, 300, 500].map(n => "<span>" + n + "</span>").join("")));
+  assert.ok(html.includes("二氧化氮"));
   assert.ok(html.includes(">338<"));
 
   const missing = pages.renderAirPage(
@@ -1215,7 +1234,7 @@ test("首屏：withFirstScreen 插入情景、把 hero 换成主卡并在其后�
   assert.ok(!out.includes('class="hero__temp"'));
   // 主卡字段壳子齐全（数据由 modal 绑定）
   for (const cls of [
-    "awc-main__sum--precip",
+    "awc-main__s--uv",
     "awc-main__big--prob",
     "awc-main__v--feels",
     "awc-main__s--feels",
@@ -1223,7 +1242,7 @@ test("首屏：withFirstScreen 插入情景、把 hero 换成主卡并在其后�
     "awc-main__s--wind",
     "awc-main__v--air",
     "awc-main__s--air",
-    "awc-main__v--humidity",
+    "awc-main__v--uv",
     "awc-main__note--state",
   ]) {
     assert.ok(out.includes(cls), `主卡缺少 ${cls}`);
@@ -1271,8 +1290,8 @@ test("首屏：Liquid Glass 亮系（Chromium 108 可用），不含禁区语法
   const css = firstUi.FIRST_SCREEN_CSS;
   assert.ok(css.includes(".hero.awc-main"));
   assert.ok(css.includes(".awc-dock"));
-  assert.ok(css.includes("backdrop-filter: blur(20px) saturate(170%)"));
-  assert.ok(css.includes("linear-gradient(150deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.34) 100%)"));
+  assert.ok(css.includes("backdrop-filter: blur(18px) saturate(130%)"));
+  assert.ok(css.includes("--sheet: linear-gradient(") && css.includes("var(--sheet)"));
   for (const banned of ["color-mix(", "oklch(", "lch(", "text-wrap:balance", "& {"]) {
     assert.ok(!css.includes(banned), `FIRST_SCREEN_CSS 出现禁区语法 ${banned}`);
   }
@@ -1339,9 +1358,26 @@ test("视图：今日客观指标（湿度 / 紫外线 / 日出日落 / 云量�
   const view = buildWeatherView(readyStateOf(snapshot));
   assert.equal(view.facts.humidityText, "60%");
   assert.equal(view.facts.uvText, "1.2");
+  assert.equal(view.mainCard.uvText, "弱");
+  assert.equal(view.mainCard.uvSub, "今日最高 · 中等");
   assert.equal(view.facts.uvSub, "弱 · 今日最高 5.6（中等）");
   assert.equal(view.facts.sunText, "07:12 / 18:09");
   assert.equal(view.facts.cloudText, "2%");
+});
+
+test("逐小时按当地日出日落切换，降水并列与全零不误报单个峰值", () => {
+  const snapshot = parseForecast(richPayload(), DEFAULT_LOCATION, "2026-12-27T02:35:00.000Z");
+  snapshot.hourly.slice(0, 6).forEach((point, i) => {
+    point.hour = [7, 8, 17, 18, 19, 20][i];
+    point.time = snapshot.daily[0].date + "T" + String(point.hour).padStart(2, "0") + ":00";
+    point.precipProbability = 0;
+  });
+  const view = buildWeatherView(readyStateOf(snapshot));
+  assert.deepEqual(view.hours.map(h => h.night), [true, false, false, false, true, true]);
+  assert.equal(view.mainCard.precipWindowText, "各时段相同");
+  assert.equal(view.mainCard.peakProbability, null);
+  snapshot.hourly[1].precipProbability = snapshot.hourly[3].precipProbability = 60;
+  assert.equal(buildWeatherView(readyStateOf(snapshot)).mainCard.precipWindowText, "8时、18时");
 });
 
 test("视图：缺云量/紫外线/日出日落时显示 —，旧缓存快照不抛错", () => {

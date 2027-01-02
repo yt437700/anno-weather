@@ -133,7 +133,14 @@ export const EXTRA_SYMBOLS_HTML: string =
   '<circle cx="82" cy="91" r="2.6" fill="#5b6f92"/>' +
   "</symbol>" +
 
-  // ---------------- 逐小时（44×28 矮 / 44×44 高） ----------------
+  '<symbol id="wx-hour-night" viewBox="0 0 44 44">' +
+  '<path d="M29 6a17 17 0 1 0 9 23A16 16 0 0 1 29 6Z" fill="#ffe19a" stroke="#c99032"/>' +
+  "</symbol>" +
+  '<symbol id="wx-hour-night-partly" viewBox="0 0 44 44">' +
+  '<use href="#wx-hour-night" width="34" height="34"/>' +
+  `<path d="${SMALL_CLOUD_PATH}" transform="translate(10 15) scale(.75)" fill="url(#cloudLightGrad)"/>` +
+  "</symbol>" +
+  // 逐小时
   '<symbol id="wx-hour-clear" viewBox="0 0 44 44">' +
   '<g stroke="url(#rayGrad)" stroke-width="3.2" stroke-linecap="round">' +
   '<line x1="22" y1="5" x2="22" y2="10"/>' +
@@ -249,7 +256,10 @@ export function heroSymbol(kind: WeatherIconKind): SvgRef {
 }
 
 /** 逐小时符号（矮 44×28 / 高 44×44） */
-export function hourSymbol(kind: WeatherIconKind): SvgRef {
+export function hourSymbol(kind: WeatherIconKind, night = false): SvgRef {
+  if (night && (kind === "clear" || kind === "partly")) {
+    return { href: kind === "clear" ? "#wx-hour-night" : "#wx-hour-night-partly", viewBox: "0 0 44 44", tall: true };
+  }
   switch (kind) {
     case "clear":
       return { href: "#wx-hour-clear", viewBox: "0 0 44 44", tall: true };
