@@ -152,6 +152,8 @@ async function tryMount(source: string): Promise<void> {
 
   mounting = true;
   const life = lifecycleId;
+  const session = state.sessionId;
+  const generation = state.pageGeneration;
   const anno = annoRef;
   try {
     const view = lastView ?? buildWeatherView(service?.getState() ?? fallbackState(), settings);
@@ -166,12 +168,16 @@ async function tryMount(source: string): Promise<void> {
       },
     });
 
-    if (destroyed || life !== lifecycleId || !annoRef) {
+    const ready = readyStateOf(annoRef);
+    if (destroyed || life !== lifecycleId || !ready?.mountAllowed ||
+        ready.sessionId !== session || ready.pageGeneration !== generation) {
       // 挂载过程中插件被卸载 / 页面又换了代：只清掉本次新建的节点
       await unmountWidget(handles, true);
+      if (life === lifecycleId && readyStateOf(annoRef)?.mountAllowed) scheduleMountRetry();
       return;
     }
     widget = handles;
+    if (lastView && lastView !== view) await updateWidget(handles, lastView);
     mountRetryCount = 0;
     clearMountRetry();
 
@@ -186,9 +192,9 @@ async function tryMount(source: string): Promise<void> {
     }
   } catch (error) {
     anno.logger.warn("weather 挂载主页面浮窗失败", errorText(error));
-    scheduleMountRetry();
+    if (life === lifecycleId) scheduleMountRetry();
   } finally {
-    mounting = false;
+    if (life === lifecycleId) mounting = false;
   }
 }
 
@@ -216,12 +222,18 @@ async function openDetail(): Promise<void> {
   }
   const state = service?.getState() ?? fallbackState();
   const view = buildWeatherView(state, settings);
-  const opened = await modal.open(view);
-  if (!opened) return;
+  const currentModal = modal;
+  const opened = await currentModal.open(view);
+  if (!opened || currentModal !== modal || destroyed) return;
+  // 打开期间主预报或预警可能已经返回，补上当时尚未打开而错过的推送。
+  if (lastView && (lastView.revision !== view.revision || lastView.settingsKey !== view.settingsKey)) {
+    await currentModal.update(lastView);
+  }
   anno.logger.info("weather 用户点击浮窗，已打开天气详情");
 
   // 打开时如果数据不是最新的，顺带刷新一次（不阻塞 Modal 显示）
-  if (state.phase !== "loading" && (state.source !== "live" || state.stale)) {
+  const latest = service?.getState();
+  if (latest && latest.phase !== "loading" && (latest.source !== "live" || latest.stale)) {
     void service?.refresh("modal-open");
   }
 }
@@ -233,6 +245,7 @@ async function openDetail(): Promise<void> {
 async function applySettings(next: WeatherSettings): Promise<void> {
   if (destroyed || !annoRef) return;
   const anno = annoRef;
+  const life = lifecycleId;
   const previous = settings;
   const normalized = normalizeSettings(next);
   if (
@@ -255,6 +268,7 @@ async function applySettings(next: WeatherSettings): Promise<void> {
     anno.logger.warn("weather 保存设置失败", errorText(error));
   }
 
+  if (destroyed || life !== lifecycleId) return;
   // 设置变化不进 WeatherState.revision：这里主动把新视图推给浮窗与已打开的 Modal
   const view = buildWeatherView(service?.getState() ?? fallbackState(), settings);
   lastView = view;
@@ -400,8 +414,9 @@ const plugin = {
     );
 
     // 先读回已保存的设置（刷新间隔 / 浮窗提醒），再订阅状态并启动数据层（读缓存 + 首次取数）
-    settings = await loadSettings(anno.storage);
+    const loaded = await loadSettings(anno.storage);
     if (destroyed || life !== lifecycleId) return;
+    settings = loaded;
     const weatherService = createWeatherService({
       storage: anno.storage,
       logger: anno.logger,

@@ -254,6 +254,55 @@ test("点击浮窗打开宿主 Modal，内容使用负责人 HTML，重复点击
   }
 });
 
+test("宿主页未就绪与重载期间的旧浮窗点击不能打开弹窗", async () => {
+  const env = createFakeAnno();
+  const restore = mockHttps(okHttp());
+  const plugin = loadPlugin();
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => currentWidget(env)?.listenerEvents.length, 2000, "浮窗绑定");
+    const click = currentWidget(env).listenerEvents[0].callback;
+    env.makeNotReady();
+    click({ type: "click" });
+    await flutter(20);
+    assert.equal(env.modals.created.length, 0);
+  } finally {
+    await plugin.destroy();
+    restore();
+  }
+});
+
+test("连续打开、切页和更改设置时只有一份界面，最终选择生效", async () => {
+  const env = createFakeAnno();
+  const restore = mockHttps(okHttp());
+  const plugin = loadPlugin();
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => currentWidget(env)?.innerHTML.includes("15°"), 2000, "数据就绪");
+    const click = currentWidget(env).listenerEvents[0].callback;
+    click({ type: "click" });
+    click({ type: "click" });
+    await waitFor(() => env.modals.created[0]?.showCalls === 2, 2000, "连续打开");
+    const { container } = env.modals.created[0];
+    assert.equal(container.clearCalls, 1);
+    const tabs = container.stubs(".tab");
+    for (const index of [1, 2, 3, 1, 4]) tabs[index].listenerEvents[0].callback({ type: "click" });
+    await waitFor(() => container.stub('[data-page="setting"]').hasClass("awu-page--visible"), 2000, "最后一次选中设置");
+    for (const name of ["future", "trend", "air", "about"]) {
+      assert.equal(await container.stub('[data-page="' + name + '"]').hasClass("awu-page--visible"), false);
+    }
+    container.stub('[data-setting="refresh"][data-value="30"]').listenerEvents[0].callback({ type: "click" });
+    container.stub('[data-setting="reminders"][data-value="off"]').listenerEvents[0].callback({ type: "click" });
+    await waitFor(() => env.storageData.get("weather.settings.v1")?.widgetReminders === false, 2000, "第二项已保存");
+    assert.equal(env.storageData.get("weather.settings.v1").refreshMinutes, 30);
+  } finally {
+    await plugin.destroy();
+    restore();
+  }
+});
+
 test("数据状态变化会热更新已打开的 Modal（不重建内容）", async () => {
   const env = createFakeAnno();
   let temperature = 14.8;
@@ -995,6 +1044,13 @@ test("交互回归：查看完整预报跳未来页、提醒卡展开正文、�
     await waitFor(async () => (await container.stub('[data-page="setting"]').hasClass("awu-page--visible")) === true, 2000, "切到设置页");
     assert.ok(container.stub(".awu-setting__attribution").textContent.includes("和风天气"));
     assert.equal(container.stub(".awu-setting__alarm").textContent, "当前无生效预警");
+    const about = container.stub('[data-page="about"]');
+    const settings = container.stub('[data-page="setting"]');
+    container.stub(".awu-about__open").listenerEvents[0].callback({ type: "click" });
+    await waitFor(async () => (await about.hasClass("awu-page--visible")) && !(await settings.hasClass("awu-page--visible")), 2000, "进入关于");
+    assert.ok(await container.stubs(".tab")[4].hasClass("tab--active"));
+    container.stub(".awu-about__back").listenerEvents[0].callback({ type: "click" });
+    await waitFor(async () => (await settings.hasClass("awu-page--visible")) && !(await about.hasClass("awu-page--visible")), 2000, "返回设置");
   } finally {
     await plugin.destroy();
     restore();

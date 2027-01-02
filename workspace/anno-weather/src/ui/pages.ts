@@ -457,6 +457,35 @@ export const PAGES_CSS: string = `
   line-height: 20px;
 }
 
+.anno-weather-ui .awu-about__nav {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px;
+  font: inherit; font-size: 16px; font-weight: 600; color: var(--accent); background: transparent; cursor: pointer;
+}
+.anno-weather-ui .awu-about__nav span { font: 24px/1 Arial, sans-serif; }
+.anno-weather-ui .awu-about__open { margin-left: auto; margin-right: -8px; }
+.anno-weather-ui .awu-about__nav:hover, .anno-weather-ui .awu-about summary:hover { background: rgba(96,156,224,.13); }
+.anno-weather-ui .awu-page.awu-about { flex: none; gap: 12px; color: var(--ink); }
+.anno-weather-ui .awu-about .awu-card { flex: none; }
+.anno-weather-ui .awu-about__header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.anno-weather-ui .awu-about__back { justify-self: start; }
+.anno-weather-ui .awu-about h2, .anno-weather-ui .awu-about h3, .anno-weather-ui .awu-about p { margin: 0; }
+.anno-weather-ui .awu-about h2 { font-size: 22px; }
+.anno-weather-ui .awu-about h3 { font-size: 18px; line-height: 26px; }
+.anno-weather-ui .awu-about p { color: var(--muted); font-size: 16px; line-height: 25px; }
+.anno-weather-ui .awu-about__notice { padding: 19px 24px; gap: 9px; }
+.anno-weather-ui .awu-about__notice h3 { border-left: 4px solid #e9982d; padding-left: 10px; }
+.anno-weather-ui .awu-about__notice strong { font-size: 17px; line-height: 27px; }
+.anno-weather-ui .awu-about .awu-about__credits { display: grid; grid-template-columns: 3fr 2fr; padding: 20px 24px; }
+.anno-weather-ui .awu-about__credits h3 { color: var(--accent); font-size: 15px; }
+.anno-weather-ui .awu-about__credits strong { display: block; font-size: 25px; line-height: 38px; margin-bottom: 5px; }
+.anno-weather-ui .awu-about__credits div + div { padding-left: 32px; border-left: 1px solid rgba(126,151,187,.32); }
+.anno-weather-ui .awu-about details + details { border-top: 1px solid rgba(126,151,187,.25); }
+.anno-weather-ui .awu-about summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 0 24px; min-height: 55px; font-size: 16px; font-weight: 500; }
+.anno-weather-ui .awu-about summary::after { content: ""; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.anno-weather-ui .awu-about details[open] summary::after { transform: rotate(225deg); }
+.anno-weather-ui .awu-about details p { padding: 0 48px 18px 24px; }
+
 /* ---- 设置 ---- */
 .anno-weather-ui .awu-setting {
   display: flex;
@@ -572,6 +601,7 @@ const SETTING_PAGE_HTML =
   '<div class="awu-card__head">' +
   '<i class="bi bi-gear-fill awu-card__bi" aria-hidden="true"></i>' +
   '<h2 class="awu-card__title">常规设置</h2>' +
+  '<button type="button" class="awu-about__nav awu-about__open">关于 <span aria-hidden="true">›</span></button>' +
   "</div>" +
   '<div class="awu-setting__rows">' +
   '<div class="awu-setting__row">' +
@@ -630,12 +660,39 @@ const SETTING_PAGE_HTML =
   "</div>" +
   "</section>";
 
+const ABOUT_PAGE_HTML = `
+<section class="awu-page awu-about" data-page="about" aria-label="关于">
+  <header class="awu-about__header">
+    <button type="button" class="awu-about__nav awu-about__back"><span aria-hidden="true">‹</span> 返回设置</button>
+    <h2>关于</h2>
+  </header>
+  <section class="awu-card awu-about__notice">
+    <h3>免责声明</h3>
+    <p>本插件由学生开发，仅供参考，不代表学校或气象机构。<br>天气预报可能有误差，预警转发可能有延迟。</p>
+    <strong>停课、集会、运动会和户外活动安排，请以学校通知为准。<br>气象预警请以气象台最新发布为准。</strong>
+    <p>请勿将插件截图作为正式通知转发。</p>
+  </section>
+  <section class="awu-card awu-about__credits">
+    <div><h3>开发者</h3><strong>薯条切片</strong>
+      <p>一根在学校被大雨淋怕了的薯条</p>
+      <p>抖音、小红书、微信等平台同名</p>
+    </div>
+    <div><h3>审核</h3><strong>TheFlashStar</strong></div>
+  </section>
+  <div class="awu-card awu-about__notes">
+    <details><summary>天气与预警数据来源</summary><p>天气预报来自 Open-Meteo。预警来自和风天气，可直接获取或通过公告栏公共镜像转发。镜像仅覆盖部分地区。</p></details>
+    <details><summary>降水概率和雨量有什么区别？</summary><p>概率表示下雨或下雪的可能性，雨量表示预计会下多少雨。概率高，不一定雨大。</p></details>
+    <details><summary>为什么预报和实际天气会有差异？</summary><p>预报覆盖一定范围，附近各处的天气可能不同。局地雷阵雨的时间和位置尤其容易变化。</p></details>
+    <details><summary>图表与数据状态</summary><p>今日页的柱高表示每小时的降水概率，高亮表示这六个时段中的最高值。趋势页的降水柱表示每天的最高概率。“—”表示缺少数据，缓存数据来自上次成功更新。</p></details>
+  </div>
+</section>`;
+
 export const PAGES_MARKUP: string =
   PAGES_DEFS_HTML +
   '<section class="awu-page" data-page="future"></section>' +
   '<section class="awu-page" data-page="trend"></section>' +
   '<section class="awu-page" data-page="air"></section>' +
-  SETTING_PAGE_HTML;
+  SETTING_PAGE_HTML + ABOUT_PAGE_HTML;
 
 const FOOTER_CAP_MARKER = '<div class="footer-cap"';
 const TOPBAR_END_MARKER = "</header>";

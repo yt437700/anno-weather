@@ -454,7 +454,7 @@ export async function mountWidget(options: MountWidgetOptions): Promise<WidgetHa
   await element.setAttribute("id", WIDGET_ID);
   await element.setAttribute("data-anno-plugin", pluginId);
   await element.setAttribute("type", "button");
-    await element.setAttribute("aria-haspopup", "dialog");
+  await element.setAttribute("aria-haspopup", "dialog");
   await element.setAttribute("title", "点击查看天气详情");
   await element.setAttribute("aria-label", widgetAriaLabel(view));
   await element.setInnerHTML(widgetHtml(view, { slideIndex: 0 }));
