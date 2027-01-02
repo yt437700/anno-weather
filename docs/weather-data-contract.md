@@ -161,7 +161,7 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 - 支持城市（`ALARM_MIRROR_CITIES`，2027-01-02 维护者给的原话）：**海口、防城港、福州、乌鲁木齐米东区**；`resolveMirrorCity(location.city)` 做子串匹配（长的优先，如「海口美兰区」→ 海口；「福州市」→ 福州）。
 - 不在列表 → `{ ok:false, kind:"config", reason:"当前地点「…」不在预警镜像支持范围（支持：…）" }`，**不发请求**、不冒充「无预警」；设置页显示「该城市暂无预警源（不影响其他天气数据）」。
 - 返回结构 = 和风 Weather Alert v1（`metadata.{tag,zeroResult,attributions}` + `alerts[]`），但**时间字段是 UTC**（`2027-01-02T02:06Z`）：`parseQWeatherAlerts(payload, nowMs, timeZone)` 用 `isoToLocalText(iso, timeZone)` 换算成当地时间（→ `2027/01/02 10:06`，按 `location.timezone`）。
-- HTTP 404 → `kind:"config"`，文案「预警镜像暂无「福州」的数据（HTTP 404，该城市可能尚未收录）」（**实测 2027-01-02 福州.json 是 404，与维护者说法不符，已在 docs/30 记下待问**）。
+- HTTP 404 → `kind:"config"`，文案「预警镜像暂无「福州」的数据（HTTP 404，该城市可能尚未收录）」（**实测 2027-01-02 福州.json 是 404，与维护者说法不符，历史沟通记录见归档文档 `docs/archive/30-2027-01-02-和公告栏方沟通预警数据接入（白话版+可复制话术）.md`**）。
 - 超时：**15 秒**（`ALARM_MIRROR_TIMEOUT_MS`）。实测镜像源站延迟 0.8s ~ 21s 抖动，和风直连的 6 秒不够用。
 - 缓存：默认**不带** `?t=` 时间戳（实测响应头 `cf-cache-status: DYNAMIC`、无 `age`，CDN 并未缓存，带不带都回源）；若要强制破缓存，设环境变量 `WEATHER_ALARM_MIRROR_CACHE_BUST=1`。
 - 基地址可用 `WEATHER_ALARM_MIRROR_BASE` 覆盖（测试用 `deps.mirrorBase`）；镜像请求**不带任何 Key 头**。

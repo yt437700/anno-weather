@@ -80,6 +80,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - [`docs/widget-redesign.md`](./docs/widget-redesign.md) — 常驻浮窗 UI 改造（布局、轮播条件与实现、截图）
 - [`docs/verification.md`](./docs/verification.md) — 历史验证记录（当前版本验收见本阶段交接）
 - [`docs/deliverables.md`](./docs/deliverables.md) — 交付物与文件清单
+- [`docs/archive/README.md`](./docs/archive/README.md) — 历史设计、旧交接和一次性沟通文档归档索引
 
 ## Development
 
