@@ -23,9 +23,16 @@
 npm install
 npm run typecheck          # tsc --noEmit
 npm run build              # ui/ → src/ui/generated.ts → tsc → ../../workspace/plugins/anno-weather/
-npm test                   # pretest 自动构建；单元测试 core 18 + 插件 8
+npm test                   # pretest 自动构建；weather-core 68 条 + weather-plugin 16 条
 npm run test:build-guard   # 编译失败不会留下旧产物
 npm run verify:devkit      # 先构建 → 真实 Electron 验证 + 截图（沙箱在仓库根 .devkit/）
+npm run with:qweather -- <命令>   # 可选：把 gitignore 的 qweather.local.json 注入 QWEATHER_API_HOST/KEY 再运行
+npm run preview:today            # 无头截图（docs/preview-glass/，gitignore）
 ```
+
+不需要任何 Key 也能跑：气象预警默认走公告栏方的公共镜像（免 Key，按中文城市名，见
+[`docs/weather-data-contract.md`](../../docs/weather-data-contract.md) §8）。有 Key 时自动直连和风。
+可配环境变量：`QWEATHER_API_HOST`、`QWEATHER_API_KEY`、`WEATHER_ALARM_SOURCE`（qweather|mirror）、
+`WEATHER_ALARM_MIRROR_BASE`、`WEATHER_ALARM_MIRROR_CACHE_BUST`。当前交接见 `docs/32-*`。
 
 不要手工复制/修改 `workspace/plugins/anno-weather/`（它由 `npm run build` 生成，不进 Git）。
