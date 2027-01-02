@@ -7,7 +7,7 @@
 ├── README.md / LICENSE / AGENTS.md / CONTRIBUTING.md   项目说明与开发约定
 ├── docs/                                                研究、架构、契约、验证、截图
 ├── .devkit/                                             verify:devkit 沙箱（运行时副本/log/report；gitignore）
-├── README (1).md / agents.md / scripts/ / data/ / workspace/   工作区内的 DevKit 开发包（只读参考；
+├── README (1).md / docs/devkit-guide.md / scripts/ / data/ / workspace/   工作区内的 DevKit 开发包（只读参考；
 │                                                        workspace/ 与 data/ 是 DevKit 允许的插件/数据目录）
 └── workspace/
     ├── README.md                     DevKit 自带说明（未改）

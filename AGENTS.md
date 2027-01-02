@@ -17,7 +17,7 @@
 | `workspace/anno-weather/tests/` | Node 单元测试与假 AnnoAPI（JS 工具脚本；被测对象是编译产物） |
 | `workspace/plugins/anno-weather/` | **编译产物目录**（DevKit 实际加载：`main.js` + `weather/*.js` + `ui/*.js`）。由 `npm run build` 生成，**不是源码**、不进 Git、不要手改；改源码后重新构建 |
 | `.devkit/`（仓库根） | `npm run verify:devkit` 的隔离沙箱（SDK 运行时副本/日志/report），不进 Git |
-| `README (1).md` / `agents.md` / `scripts/` / `data/` / `workspace/README.md` | 工作区内的 DevKit 开发包：**只读参考**（`workspace/plugins/` 与 `data/` 是 DevKit 允许的插件/数据目录） |
+| `README (1).md` / `docs/devkit-guide.md`（原 `agents.md`）/ `scripts/` / `data/` / `workspace/README.md` | 工作区内的 DevKit 开发包：**只读参考**（`workspace/plugins/` 与 `data/` 是 DevKit 允许的插件/数据目录） |
 | `docs/` | 研究结论、架构、数据契约、开发链路、验证记录、截图 |
 | `/data/projects/annoapp-electron/anno-elec` | 原程序与 SDK 源码（只读参考，API 的最终依据） |
 | `/data/projects/dsh-workpace-…-dir/weather-ui/` | 负责人修改后的 HTML 原始交付（只读） |

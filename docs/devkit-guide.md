@@ -1,5 +1,8 @@
 # DevKit 改动指南
 
+> 本文件原为套件根目录的 `agents.md`。因它与项目开发约定 `AGENTS.md` 只差大小写，Windows 上 clone 时两者会互相覆盖（新克隆只会得到旧的 `agents.md`）。2027-01-02 起迁移到这里，仓库里只保留 `AGENTS.md`。
+
+
 本指南说明哪些目录用于插件开发，哪些属于 DevKit 自带内容，以及遇到 SDK 或宿主能力缺口时应如何处理。API 以 `docs/SDK-API-参考.md` 和 `sdk/index.d.ts` 为准。
 
 ---

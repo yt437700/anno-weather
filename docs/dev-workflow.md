@@ -52,7 +52,7 @@ Anno DevKit 运行时扫描 <externalPluginsDir>/<插件ID>/main.js 并 require 
   **不会执行 TypeScript**（`anno-elec/src/plugin-system/external.ts:140` `scanExternalPlugins`，
   只检查 `main.js`；`loader.ts:308-314` `loadExternalModule` → `require(resolved)`）。
 - SDK 模板与示例的 `tsconfig.json` 都把 `outDir` 设为 `"dist"`；DevKit 的 `scripts/build-plugin.sh`
-  也约定产物在 `<插件工程目录>/dist/main.js`（见 `README (1).md` §2.3、`agents.md` §3.1）。
+  也约定产物在 `<插件工程目录>/dist/main.js`（见 `README (1).md` §2.3、`docs/devkit-guide.md` §3.1）。
 - DevKit 文档要求「把产物放到 `workspace/plugins/<插件ID>/main.js`」，于是上一版把 `dist/*`
   复制到 `workspace/plugins/anno-weather/` 并提交（AGENTS/README 把它写成「部署产物」）。
 - 这三条叠加的结果：工作区里出现了一份与 TS 源码等价的 JS，既在源码工程内（`dist/`），

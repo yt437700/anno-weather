@@ -64,7 +64,7 @@ Anno Weather 是一个面向 Anno 的天气插件项目。
 - `workspace/anno-weather/` — 插件 TypeScript 工程（`src/`、`ui/`、`tests/`、`scripts/`，**唯一源码位置**）
 - `workspace/plugins/anno-weather/` — 编译产物目录（DevKit 实际加载；`npm run build` 生成，不进 Git）
 - `.devkit/` — `verify:devkit` 的隔离沙箱（运行时副本 / 日志 / report，不进 Git）
-- `README (1).md` / `agents.md` / `scripts/` / `data/` / `workspace/` — 工作区内的 DevKit 开发包（只读参考）
+- `README (1).md` / `docs/devkit-guide.md`（原 `agents.md`）/ `scripts/` / `data/` / `workspace/` — 工作区内的 DevKit 开发包（只读参考）
 
 文档：
 

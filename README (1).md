@@ -18,7 +18,7 @@
 
 ## 0. 开发规范
 
-改动前先读套件根目录的 `agents.md`。它规定了可写范围（只允许在 `workspace/` 内工作）、`runtime/` 只读（不得解包、修改或重新打包 `runtime/anno/resources/app.asar`）、外部插件加载的合法路径，以及正式发布程序不带外部插件加载能力等约束。
+改动前先读 `docs/devkit-guide.md`（原套件根目录的 `agents.md`，2027-01-02 迁入 docs/ 以避开与项目 `AGENTS.md` 的大小写冲突）。它规定了可写范围（只允许在 `workspace/` 内工作）、`runtime/` 只读（不得解包、修改或重新打包 `runtime/anno/resources/app.asar`）、外部插件加载的合法路径，以及正式发布程序不带外部插件加载能力等约束。
 
 ---
 
