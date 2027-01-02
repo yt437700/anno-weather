@@ -61,7 +61,7 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 | `source` | `live \| cache \| none` | 数据是否是本次实时获取的 |
 | `error` | `string` | 最近一次失败原因（成功为 `""`） |
 | `stale` | `boolean` | 快照是否超过 2 小时新鲜期 |
-| `alarms` | `AlarmState` | 官方气象预警（NMC，独立于天气快照、不进缓存）：`{ status: "idle"\|"ok"\|"error", items: AlarmItem[], error, fetchedAt }`。`status:"ok"` 且 `items:[]` 才是「当前无预警」；`status:"error"` 时 `items` 保留上次成功结果 |
+| `alarms` | `AlarmState` | 官方气象预警（和风 Weather Alert v1，独立于天气快照、不进缓存）：`{ status: "idle"|"ok"|"error", items: AlarmItem[], error, attributions?: string[], fetchedAt }`。`status:"ok"` 且 `items:[]` 才是「当前无预警」；`status:"error"` 时 `items` 保留上次成功结果（界面标「非实时」）
 | `revision` | `number` | 每次状态变化 +1，UI 用来去重 |
 
 ## 4. 派生（`analysis.ts`）与视图（`view.ts`）
@@ -141,29 +141,47 @@ PM2.5 / PM10 用 24 小时平均断点表，O₃ / NO₂ / SO₂ / CO 用 1 小�
 
 ## 8. 官方气象预警（`alarm.ts`）
 
-来源：中国气象局 NMC `https://www.nmc.cn/rest/findAlarm?pageNo=1&pageSize=30&signaltype=&signallevel=&province=海南`
-（列表 JSON）+ `https://m.nmc.cn/publish/alarm/<alertid>.html`（详情页 HTML，正则取正文原句）。
+> 2027-01-01 起数据源由 NMC 切换为**和风天气 Weather Alert API v1**；NMC「三道关」抓取已废弃。
+> 2027-01-02 起支持**双数据源**：有和风 Key → 直连和风 v1；没有 Key → 走**公告栏方（yt437700）的公共预警镜像**（免 Key、免鉴权，按中文城市名）。两源返回结构相同（和风 v1），解析/过滤/排序/展示完全共用一套代码。
 
-**三道关**（全部通过才显示，移植自 class-rain）：
+### 8.1 数据源选择（`chooseAlarmDataSource`）
 
-1. 发布单位是本地台：`美兰` / `海口` / 前缀 `海南省气象`；
-2. 现象与在校学生有关：名称含「海上 / 海区 / 渔场 / 航线 / 港口 / 琼州海峡 / 海浪 / 风暴潮」的一律丢（**台风例外**）；
-3. 影响范围覆盖本校：正文点名 `美兰` 或 `海口` → 留；点名其他区（秀英/龙华/琼山）或其他市县 → 丢；
-   交通/海上类表述且无「陆地」 → 丢；提到 `海南 / 全省 / 我省` → 留；正文缺省时按发布单位判。
+优先级：`deps.source`（测试用）> 环境变量 `WEATHER_ALARM_SOURCE=qweather|mirror` > 有和风凭据（`QWEATHER_API_KEY` + `QWEATHER_API_HOST`，或注入的 `alarmCredentials`）→ `qweather` > 都没有 → `mirror`。
+结果里带 `source: "qweather" | "mirror"`（`AlarmResult.source` / `AlarmState.source`），失败时保留上一次成功的 source。
 
-**约定**：
+### 8.2 数据源②：公告栏方公共预警镜像（免 Key，默认）
 
-- 只**原样转述**：`title`（含发布台站与预警名）、`body` 不改写、不追加任何行动指令；
-- 拿不到正文的预警保留，但 `scope: "unverified"`（不假装已核实范围）；
-- 列表接口失败 / 结构异常 → `{ ok: false, reason }`，**绝不返回空数组冒充「无预警」**；
-- 级别：`红色 / 橙色 / 黄色 / 蓝色`，取不到为空串；排序先按时间新→旧、再按级别高→低；
-- 已解除（标题含「解除 / 撤销」）的过滤掉；最多取 8 条正文，正文总等待上限 6 秒。
+- 地址：`GET https://api-chn-1.theflashstar.com/api/wallpaperapi/200914/Weather_warning/{encodeURIComponent(中文城市名)}.json`
+- 支持城市（`ALARM_MIRROR_CITIES`，2027-01-02 维护者给的原话）：**海口、防城港、福州、乌鲁木齐米东区**；`resolveMirrorCity(location.city)` 做子串匹配（长的优先，如「海口美兰区」→ 海口；「福州市」→ 福州）。
+- 不在列表 → `{ ok:false, kind:"config", reason:"当前地点「…」不在预警镜像支持范围（支持：…）" }`，**不发请求**、不冒充「无预警」；设置页显示「该城市暂无预警源（不影响其他天气数据）」。
+- 返回结构 = 和风 Weather Alert v1（`metadata.{tag,zeroResult,attributions}` + `alerts[]`），但**时间字段是 UTC**（`2027-01-02T02:06Z`）：`parseQWeatherAlerts(payload, nowMs, timeZone)` 用 `isoToLocalText(iso, timeZone)` 换算成当地时间（→ `2027/01/02 10:06`，按 `location.timezone`）。
+- HTTP 404 → `kind:"config"`，文案「预警镜像暂无「福州」的数据（HTTP 404，该城市可能尚未收录）」（**实测 2027-01-02 福州.json 是 404，与维护者说法不符，已在 docs/30 记下待问**）。
+- 超时：**15 秒**（`ALARM_MIRROR_TIMEOUT_MS`）。实测镜像源站延迟 0.8s ~ 21s 抖动，和风直连的 6 秒不够用。
+- 缓存：默认**不带** `?t=` 时间戳（实测响应头 `cf-cache-status: DYNAMIC`、无 `age`，CDN 并未缓存，带不带都回源）；若要强制破缓存，设环境变量 `WEATHER_ALARM_MIRROR_CACHE_BUST=1`。
+- 基地址可用 `WEATHER_ALARM_MIRROR_BASE` 覆盖（测试用 `deps.mirrorBase`）；镜像请求**不带任何 Key 头**。
+- 镜像只发 `accept: application/json`；`fetchAlarmsFromQWeather` 才是 `X-QW-Api-Key`。
+- 单元测试覆盖：城市解析 / URL 拼接（中文 URL 编码）、默认不带 `?t=` 与环境变量强制、UTC→北京时间换算、404 与不支持城市（不发请求）、超时 15 秒、数据源选择规则、服务层无凭据自动走镜像。
 
-**界面（提醒卡）**：
+### 8.3 数据源①：直连和风 Weather Alert v1（配了 Key 时）
 
-| 情况 | 计数徽标 | 文案 |
-|---|---|---|
-| 有官方预警 | `N 条预警` | 第一条官方 `title` 原文 |
-| 成功但无预警 | `无官方预警` | 本地客观要点（如 `04:00 起降水概率 55%`） |
-| 取数失败且无历史结果 | `官方预警未获取` | 本地客观要点 |
-| 还没取过（初始） | `N 项`（本地要点数） | 本地客观要点 |
+- 地址：`GET {apiHost}/weatheralert/v1/current/{lat.toFixed(2)}/{lon.toFixed(2)}?localTime=true`
+  （按当前定位经纬度直查当地生效预警，一次 JSON 请求返回标题、正文、发布机构、颜色级别、发布时间、失效时间与防御指南）。
+- 鉴权：仅请求头 `X-QW-Api-Key: <apiKey>`，**不同时传 `key=` 查询参数**（官方：混用认证方式会失败），超时 6 秒。
+- 凭据：只读运行环境变量 `QWEATHER_API_HOST` / `QWEATHER_API_KEY`（不在源码或编译产物里放任何 Key；本地开发把值存 gitignore 的 `workspace/anno-weather/qweather.local.json`，用 `npm run with:qweather -- <命令>` 注入环境变量；模板见 `qweather.local.example.json`）。
+  未配齐、或填公共旧域名（`devapi.qweather.com` 等已停服/将停服域名）→ 返回 `{ ok:false, kind:"config" }`，不发请求。
+- 网络层：`defaultHttpJson` 支持 gzip / deflate 解压（和风网关即使收到 `accept-encoding: identity` 也强制返回 gzip 压缩体，必须解压后才能 JSON.parse；4 MB 上限）。
+- 无预警真实返回体：`{ metadata: { tag, zeroResult: true }, alerts: [] }`（`zeroResult: true` 时没有 `attributions` 字段）。
+- 解析与过滤：`metadata.zeroResult === true`（兼容顶层 `zeroResult`）且无 `alerts` 视为成功空列表；`alerts: []` 也为无预警；
+  过滤 `messageType.code === "cancel"`、被其它项 `supersedes` 的 id、`expireTime <= nowMs`（`nowMs` 默认 `Date.now()`）；
+  按红→橙→黄→蓝、同级发布时间新→旧排序。`metadata.attributions` 原样保存进 `AlarmState.attributions`。
+- **请求节流与防封保护（`service.ts`）**：
+  - 和风预警与天气主数据独立调度，默认最小请求间隔 **10 分钟**（`DEFAULT_ALARM_MIN_INTERVAL_MS`）；
+  - Open-Meteo 失败重试、反复打开弹窗不会连带重打和风接口；
+  - 和风返回 `401`/`403`（kind=`auth`）或 `429`（kind=`rate-limit`）→ 冷却 **60 分钟** 不再请求（官方警告持续错误请求会冻结账号）；
+  - 瞬时网络/5xx 失败（kind=`transient`）→ 指数退避 5 分钟起、上限 60 分钟；配置错误（`config`）不写冷却，补齐凭据后下次刷新即生效。
+- 数据契约：`AlarmItem` 的 `title` / `body` 原样保留官方 `headline` / `description`，不改写、不追加行动指令；
+  `body` 为空时展示层回退 `title`。
+- **界面呈现与来源标注**：
+  - 首屏预警玻璃条仅在 `items.length > 0` 时显示；若上次预警有效但本次刷新失败，继续显示上次结果并在时间后标注「非实时」（不冒充最新）；
+  - 提醒卡优先显示第 1 条官方标题；点击有官方正文的提醒卡可展开查看**全部官方预警正文原文**（多条时带序号标题分隔）；无官方正文时不可展开并标「本地提示」；
+  - 按用户 2027-01-02 拍板：首屏预警条与提醒卡**不显示「和风天气」字样**，预警来源与 `metadata.attributions` 全部原文统一展示在**设置页底部角落**（`.awu-setting__attribution`）与「气象预警」状态行（`.awu-setting__alarm`）。

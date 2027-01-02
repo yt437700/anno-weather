@@ -309,7 +309,7 @@ export const PAGES_CSS: string = `
   border-radius: 50%;
 }
 .anno-weather-ui .awu-legend__dot--max { background: #3d86f6; }
-.anno.weather-ui .awu-legend__dot--min { background: #9bc0f5; }
+.anno-weather-ui .awu-legend__dot--min { background: #9bc0f5; }
 
 /* ---- 空气 ---- */
 .anno-weather-ui .awu-air {
@@ -613,8 +613,13 @@ const SETTING_PAGE_HTML =
   '<span class="awu-setting__name">数据状态</span>' +
   '<span class="awu-setting__value awu-setting__state">—</span>' +
   "</div>" +
+  '<div class="awu-setting__row awu-setting__row--plain">' +
+  '<span class="awu-setting__name">气象预警</span>' +
+  '<span class="awu-setting__value awu-setting__alarm">—</span>' +
   "</div>" +
   "</div>" +
+  "</div>" +
+  '<p class="awu-setting__attribution"></p>' +
   '<p class="awu-setting__note">设置修改后立即生效，并保存在插件本地存储中，重新打开后自动回显。</p>' +
   "</div>" +
   "</section>";
@@ -981,7 +986,7 @@ function dailyTempChart(days: DayView[]): string {
     gridLines(gridYs, left, CHART_W - right) +
     line(maxPoints, "#3d86f6") +
     line(minPoints, "#9bc0f5") +
-    `<g font-size="14" font-weight="600" text-anchor="middle">${maxLabels}${minLabels}</g>` +
+    `<g font-size="14" font-weight="600" class="awu-line-labels" text-anchor="middle">${maxLabels}${minLabels}</g>` +
     `<g>${dots(maxPoints, "#2170f2")}${dots(minPoints, "#7fb0f2")}</g>` +
     `<g fill="#6b7b9a" font-size="14" text-anchor="middle">${xLabels}</g>` +
     `<g fill="#8a99b5" font-size="13" text-anchor="end">${axisTicks(scaleMin, scaleMax, yOf, left, span)}</g>` +
@@ -1035,7 +1040,7 @@ function dailyPrecipChart(days: DayView[]): string {
     `<svg class="awu-chart__svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="每日降水概率趋势">` +
     gridLines([yOf(scaleMax), yOf(scaleMax / 2), CHART_PLOT_BOTTOM], left, CHART_W - right) +
     bars.join("") +
-    `<g font-size="14" font-weight="600" fill="#24365c" text-anchor="middle">${valueLabels.join("")}</g>` +
+    `<g font-size="14" font-weight="600" fill="#24365c" class="awu-bar-labels" text-anchor="middle">${valueLabels.join("")}</g>` +
     `<g fill="#6b7b9a" font-size="14" text-anchor="middle">${xLabels.join("")}</g>` +
     `<g fill="#8a99b5" font-size="13" text-anchor="end">${ticks}</g>` +
     "</svg>"

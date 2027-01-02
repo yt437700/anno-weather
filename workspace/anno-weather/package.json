@@ -13,7 +13,8 @@
     "verify:devkit": "node scripts/devkit-e2e.js",
     "pretypecheck": "node scripts/build-ui-assets.js",
     "preview:today": "node scripts/preview-today.js",
-    "preview:sizes": "node scripts/preview-sizes.js"
+    "preview:sizes": "node scripts/preview-sizes.js",
+    "with:qweather": "node scripts/with-qweather.js"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

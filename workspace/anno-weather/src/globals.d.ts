@@ -14,6 +14,8 @@
 
 declare function require(id: string): unknown;
 
+declare const process: { env: Record<string, string | undefined> };
+
 declare function setTimeout(
   handler: (...args: unknown[]) => void,
   timeout?: number,

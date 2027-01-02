@@ -12,7 +12,7 @@
  *   这与宿主既有的内置天气插件/class-rain 保持一致，不触碰宿主权限边界。
  */
 
-import type { AlarmItem } from "./alarm";
+import type { AlarmDataSource, AlarmItem } from "./alarm";
 
 /** 天气图形类别（UI 据此在负责人的 SVG 符号表里选图） */
 export type WeatherIconKind =
@@ -138,7 +138,7 @@ export interface WeatherState {
   error: string;
   /** 当前 snapshot 是否已超过新鲜期（仅 source=cache 时可能为 true） */
   stale: boolean;
-  /** 官方气象预警（NMC）；与天气快照分开，不进缓存 */
+  /** 官方气象预警（和风天气 Weather Alert v1）；与天气快照分开，不进缓存 */
   alarms?: AlarmState;
   /** 每次状态变化 +1，UI 可据此跳过重复渲染 */
   revision: number;
@@ -154,6 +154,10 @@ export interface AlarmState {
   status: "idle" | "ok" | "error";
   items: AlarmItem[];
   error: string;
+  /** 预警数据归因声明（和风天气要求与数据共同展示） */
+  attributions?: string[];
+  /** 预警数据源：qweather = 直连和风（环境变量 Key）；mirror = 公告栏方公共镜像（免 Key） */
+  source?: AlarmDataSource;
   /** 最近一次成功获取的时刻（ms）；0 = 从未成功 */
   fetchedAt: number;
 }

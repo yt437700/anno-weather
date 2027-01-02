@@ -57,6 +57,10 @@ function main() {
   const artifactDir = path.join(tmpRoot, "artifact", PLUGIN_ID);
   try {
     copyTree(PROJECT_ROOT, projectDir);
+    // 模拟别人刚从 GitHub clone 的干净工程：删掉本地 gitignore 的和风凭据文件
+    const localCred = path.join(projectDir, "src", "weather", "qweather.config.local.ts");
+    if (fs.existsSync(localCred)) fs.rmSync(localCred, { force: true });
+    check("临时工程不含本地密钥文件（等价于全新 clone）", !fs.existsSync(localCred));
     // 复用工程已有 TypeScript（只读链接，不复制）
     fs.symlinkSync(
       path.join(PROJECT_ROOT, "node_modules"),
@@ -71,6 +75,8 @@ function main() {
     const first = runBuild(projectDir, artifactDir);
     check("正常构建成功", first.status === 0, "exit=" + first.status);
     check("产物目录生成了 main.js", fs.existsSync(mainFile));
+    const credJs = path.join(artifactDir, "weather", "qweather.config.local.js");
+    check("产物目录不生成 local 凭据 JS（避免误带密钥被分发）", !fs.existsSync(credJs));
     const oldSize = fs.existsSync(mainFile) ? fs.statSync(mainFile).size : 0;
 
     process.stdout.write("[build-guard] 2) 注入 TS 类型错误后构建\n");
@@ -93,6 +99,37 @@ function main() {
     const again = runBuild(projectDir, artifactDir);
     check("恢复源码后重新构建成功", again.status === 0, "exit=" + again.status);
     check("main.js 重新生成", fs.existsSync(mainFile));
+
+    // 4) 密钥隔离硬验证：本地填了真实样式的 Key 再构建，产物目录必须 0 泄露
+    process.stdout.write("[build-guard] 4) 本地填入测试密钥后构建，验证编译产物绝不携带 Key\n");
+    const DUMMY_SECRET = "DUMMY_QWEATHER_SECRET_MUST_NOT_LEAK_987654";
+    fs.writeFileSync(
+      path.join(projectDir, "qweather.local.json"),
+      JSON.stringify({ apiHost: "https://abcxyz.qweatherapi.com", apiKey: DUMMY_SECRET }),
+      "utf8",
+    );
+    const withSecret = spawnSync(process.execPath, [path.join(projectDir, "scripts", "build-plugin.js")], {
+      cwd: projectDir,
+      env: {
+        ...process.env,
+        ANNO_WEATHER_PLUGIN_DIR: artifactDir,
+        QWEATHER_API_HOST: "https://abcxyz.qweatherapi.com",
+        QWEATHER_API_KEY: DUMMY_SECRET,
+      },
+      encoding: "utf8",
+    });
+    check("存在本地密钥与 QWEATHER_API_KEY 时构建成功", withSecret.status === 0, "exit=" + withSecret.status);
+    const leakFiles = [];
+    const walkAll = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkAll(p);
+        else if (fs.readFileSync(p, "utf8").includes(DUMMY_SECRET)) leakFiles.push(path.relative(artifactDir, p));
+      }
+    };
+    walkAll(artifactDir);
+    check("产物目录任何文件都不含密钥字符串", leakFiles.length === 0, leakFiles.length ? "泄露于: " + leakFiles.join(", ") : "0 处泄露");
+    fs.rmSync(path.join(projectDir, "qweather.local.json"), { force: true });
   } finally {
     try {
       fs.rmSync(tmpRoot, { recursive: true, force: true });

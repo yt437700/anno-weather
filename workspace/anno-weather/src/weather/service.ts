@@ -13,14 +13,8 @@
  */
 
 import type { AnnoLogger, AnnoStorageAPI } from "@anno/plugin-sdk";
-import {
-  DEFAULT_LOCATION,
-  defaultHttpJson,
-  defaultHttpText,
-  fetchWeather,
-  type HttpJson,
-  type HttpText,
-} from "./client";
+import type { AlarmDataSource, AlarmErrorKind, QWeatherCredentials } from "./alarm";
+import { DEFAULT_LOCATION, fetchWeather, type HttpJson } from "./client";
 import { fetchAlarms } from "./alarm";
 import type { AlarmState, WeatherLocation, WeatherSnapshot, WeatherState } from "./types";
 
@@ -31,22 +25,34 @@ export const STORAGE_KEY_SNAPSHOT = "weather.snapshot.v1";
 export const DEFAULT_AUTO_REFRESH_MS = 10 * 60 * 1000;
 /** 超过这个时长的缓存标记为过期（stale） */
 export const DEFAULT_STALE_MS = 2 * 60 * 60 * 1000;
-/** 失败后的重试退避（毫秒） */
+/** 失败后的重试退避（毫秒，仅针对天气主数据 Open-Meteo） */
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [30_000, 60_000, 120_000, 300_000];
+/**
+ * 和风预警最小请求间隔（默认 10 分钟）。
+ * 官方推荐预警缓存 5–20 分钟、数据 3–5 分钟更新；预警独立计时，不随天气重试或反复打开弹窗狂刷。
+ */
+export const DEFAULT_ALARM_MIN_INTERVAL_MS = 10 * 60 * 1000;
+/** 和风预警返回 401/403/429 时的冷却时间（默认 60 分钟；官方警告持续错误请求会冻结账号） */
+export const ALARM_AUTH_OR_RATE_COOLDOWN_MS = 60 * 60 * 1000;
+/** 和风预警瞬时失败（网络/5xx）的指数退避基数与上限（5 分钟起，最长 1 小时） */
+export const ALARM_TRANSIENT_BACKOFF_BASE_MS = 5 * 60 * 1000;
+export const ALARM_TRANSIENT_BACKOFF_MAX_MS = 60 * 60 * 1000;
 
 export interface WeatherServiceDeps {
   storage: AnnoStorageAPI;
   logger: AnnoLogger;
   location?: WeatherLocation;
   http?: HttpJson;
-  /** 官方预警详情页（HTML）取数；未注入时用 node:https */
-  httpText?: HttpText;
-  /** 官方预警详情页总等待上限（ms） */
-  alarmBodyGateMs?: number;
   now?: () => number;
   autoRefreshMs?: number;
   staleMs?: number;
   retryDelaysMs?: readonly number[];
+  /** 测试可覆盖的和风预警最小请求间隔 */
+  alarmMinIntervalMs?: number;
+  /** 测试注入的和风凭据（不传则读运行环境变量 QWEATHER_API_HOST / QWEATHER_API_KEY） */
+  alarmCredentials?: QWeatherCredentials;
+  /** 测试可覆盖的预警镜像基地址（不传则用 ALARM_MIRROR_BASE / 环境变量 WEATHER_ALARM_MIRROR_BASE） */
+  alarmMirrorBase?: string;
 }
 
 export interface WeatherService {
@@ -94,6 +100,7 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   let autoRefreshMs = deps.autoRefreshMs ?? DEFAULT_AUTO_REFRESH_MS;
   const staleMs = deps.staleMs ?? DEFAULT_STALE_MS;
   const retryDelays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const alarmMinIntervalMs = deps.alarmMinIntervalMs ?? DEFAULT_ALARM_MIN_INTERVAL_MS;
 
   let alarmState: AlarmState = { status: "idle", items: [], error: "", fetchedAt: 0 };
   let state: WeatherState = {
@@ -112,6 +119,9 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
   let autoTimer: ReturnType<typeof setInterval> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
+  let lastAlarmAttemptAt = 0;
+  let alarmBackoffUntil = 0;
+  let alarmConsecutiveFails = 0;
 
   function emit(next: Omit<WeatherState, "revision" | "alarms">): void {
     state = { ...next, alarms: alarmState, revision: state.revision + 1 };
@@ -194,15 +204,35 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
       });
 
       logger.info(`weather 开始获取天气数据（reason=${reason}）`);
-      // 官方预警与天气并发抓取；预警失败绝不影响天气主流程
-      const alarmTask = fetchAlarms({
-        httpJson: deps.http ?? defaultHttpJson,
-        httpText: deps.httpText ?? defaultHttpText,
-        bodyGateMs: deps.alarmBodyGateMs,
-      }).catch((error: unknown) => ({
-        ok: false as const,
-        reason: `预警流程异常：${errorText(error)}`,
-      }));
+      // 官方预警独立调度：最小间隔内不重打、冷却期内不重打，且不受天气主数据失败重试影响
+      const nowMsAtStart = now();
+      const shouldFetchAlarm =
+        nowMsAtStart - lastAlarmAttemptAt >= alarmMinIntervalMs && nowMsAtStart >= alarmBackoffUntil;
+      const alarmTask: Promise<
+        | { ok: true; items: AlarmState["items"]; attributions: string[]; source?: AlarmDataSource }
+        | { ok: false; skipped: true }
+        | { ok: false; skipped?: undefined; kind: AlarmErrorKind; reason: string }
+      > = shouldFetchAlarm
+        ? (() => {
+            lastAlarmAttemptAt = nowMsAtStart;
+            return fetchAlarms({
+              httpJson: deps.http,
+              credentials: deps.alarmCredentials,
+              city: location.city,
+              timezone: location.timezone,
+              mirrorBase: deps.alarmMirrorBase,
+              latitude: location.latitude,
+              longitude: location.longitude,
+              nowMs: nowMsAtStart,
+            })
+              .then((r) => r as { ok: true; items: AlarmState["items"]; attributions: string[]; source?: AlarmDataSource } | { ok: false; kind: AlarmErrorKind; reason: string })
+              .catch((error: unknown) => ({
+                ok: false as const,
+                kind: "transient" as AlarmErrorKind,
+                reason: `预警流程异常：${errorText(error)}`,
+              }));
+          })()
+        : Promise.resolve({ ok: false as const, skipped: true as const });
 
       let result: Awaited<ReturnType<typeof fetchWeather>>;
       try {
@@ -251,34 +281,53 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
       // ---- 官方预警：独立成败；失败保留上一次结果，并标 status=error（区别于「无预警」）----
       const alarmResult = await alarmTask;
       if (stopped) return;
-      if (alarmResult.ok) {
-        alarmState = {
-          status: "ok",
-          items: alarmResult.items,
-          error: "",
-          fetchedAt: now(),
-        };
-        logger.info(
-          alarmResult.items.length > 0
-            ? `官方预警 ${alarmResult.items.length} 条：${alarmResult.items[0].title}`
-            : "官方预警：当前无生效预警",
-        );
-      } else {
-        alarmState = {
-          status: "error",
-          items: alarmState.items,
-          error: alarmResult.reason,
-          fetchedAt: alarmState.fetchedAt,
-        };
-        logger.warn(`官方预警获取失败（保留上次结果）：${alarmResult.reason}`);
+      if (!("skipped" in alarmResult && alarmResult.skipped)) {
+        if (alarmResult.ok) {
+          alarmConsecutiveFails = 0;
+          alarmBackoffUntil = 0;
+          alarmState = {
+            status: "ok",
+            items: alarmResult.items,
+            error: "",
+            fetchedAt: now(),
+            attributions: alarmResult.attributions,
+            source: alarmResult.source,
+          };
+          logger.info(
+            alarmResult.items.length > 0
+              ? `官方预警 ${alarmResult.items.length} 条：${alarmResult.items[0].title}`
+              : "官方预警：当前无生效预警",
+          );
+        } else {
+          alarmConsecutiveFails += 1;
+          if (alarmResult.kind === "auth" || alarmResult.kind === "rate-limit") {
+            alarmBackoffUntil = now() + ALARM_AUTH_OR_RATE_COOLDOWN_MS;
+          } else if (alarmResult.kind === "transient") {
+            const exp = Math.min(
+              ALARM_TRANSIENT_BACKOFF_MAX_MS,
+              ALARM_TRANSIENT_BACKOFF_BASE_MS * Math.pow(2, Math.max(0, alarmConsecutiveFails - 1)),
+            );
+            alarmBackoffUntil = now() + exp;
+          }
+          // kind === "config"（未配 Key / Host 不对）：不写冷却时间戳，用户补齐凭据后下次刷新即可成功
+          alarmState = {
+            status: "error",
+            items: alarmState.items,
+            error: alarmResult.reason,
+            fetchedAt: alarmState.fetchedAt,
+            attributions: alarmState.attributions,
+            source: alarmState.source,
+          };
+          logger.warn(`官方预警获取失败（保留上次结果）：${alarmResult.reason}`);
+        }
+        emit({
+          phase: state.phase,
+          snapshot: state.snapshot,
+          source: state.source,
+          error: state.error,
+          stale: state.stale,
+        });
       }
-      emit({
-        phase: state.phase,
-        snapshot: state.snapshot,
-        source: state.source,
-        error: state.error,
-        stale: state.stale,
-      });
     })();
 
     inFlight = run;

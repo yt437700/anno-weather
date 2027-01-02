@@ -4,6 +4,13 @@
  */
 
 "use strict";
+// 测试隔离铁律：绝不在单元测试中读取宿主机真实的风 API Key，防止误发真实计费请求。
+delete process.env.QWEATHER_API_KEY;
+delete process.env.QW_API_KEY;
+delete process.env.QWEATHER_API_HOST;
+delete process.env.QW_API_HOST;
+delete process.env.QWEATHER_LOCAL_CONFIG;
+
 
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -491,7 +498,7 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   // 体感 10.9 < 12 且当天有降雨 → 两条提示（触发浮窗轮播）
   assert.deepEqual(viewReady.widgetHints, ["今天较冷", "今天有雨"]);
   assert.equal(viewReady.widgetBadge, "");
-  // 首屏大字报（叠在校园情景左上）：天气现象 / 实时气温 / 最高最低
+  // 首屏大字报（在首屏滚动流内）：天气现象 / 实时气温 / 最高最低
   assert.deepEqual(viewReady.headline, {
     pill: "多云",
     tempText: "15",
@@ -501,6 +508,7 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   assert.deepEqual(viewReady.mainCard, {
     precipProbText: "70%",
     precipSumText: "预计降水量 1.3 mm",
+    precipWindowText: "最早 4时 概率达 50%",
     feelsText: "11°",
     feelsSub: "实际 15°",
     windText: "4 级",
@@ -516,7 +524,7 @@ test("视图：初始化中 / 失败无数据 / 成功 / 缓存 / 数据不完�
   assert.equal(viewReady.hours[0].label, "现在");
   assert.equal(viewReady.hours[1].label, "3时");
   assert.equal(viewReady.hours[0].tempText, "15°");
-  assert.equal(viewReady.detailRain, "04:00 后有雨，预计 1.3 mm");
+  assert.equal(viewReady.detailRain, "6 小时最高 70%，累计 1.3 mm");
   assert.equal(viewReady.detailTemp, "最高 15°，最低 13°");
   assert.equal(viewReady.detailWind, "东北风 4级，阵风 6级");
   assert.equal(viewReady.detailAir, "优（AQI 44）");
@@ -1144,22 +1152,20 @@ test("情景：WeatherView.scene.sun 在太阳入画时给出位置；出画 / �
   assert.equal(empty.scene.sun, null);
 });
 
-test("情景：SCENE_MARKUP 为纯 CSS 天气图层（无校园画稿 / 无学校地名 / 大字报）", () => {
-  // 维护者决定（HANDOFF.md 2027-01-01）：校园场景插画不纳入正式版本，
-  // 位图描摹资源与生成脚本已移除；情景只保留纯 CSS 天气图层。
+test("情景：SCENE_MARKUP 为纯 CSS 天空背景层（不含固定大字报，无校园元素）", () => {
+  // 维护者决定（HANDOFF.md 2027-01-01）：校园场景插画不纳入正式版本，情景只保留纯 CSS 天气背景。
   for (const gone of ["awc-campus", "campus-", "<svg", "四中", "美兰", "bi-geo-alt", "hero__place"]) {
     assert.ok(!sceneUi.SCENE_MARKUP.includes(gone), `SCENE_MARKUP 不应再含 ${gone}`);
   }
-  // 天气图层齐全（无前景画稿层）
   for (const layer of ["awc-sky", "awc-stars", "awc-celestial", "awc-clouds", "awc-night", "awc-fog", "awc-rain", "awc-snow", "awc-flash"]) {
     assert.ok(sceneUi.SCENE_MARKUP.includes(layer), `缺少天气图层 ${layer}`);
   }
-  // 情景区块：根节点 + 大字报（左上）；无旧窗灯 use
   assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-scene"'));
   assert.ok(sceneUi.SCENE_MARKUP.includes('data-wx="unknown"'));
-  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__temp"'));
-  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__pill"'));
-  assert.ok(sceneUi.SCENE_MARKUP.includes('class="awc-hero__range"'));
+  // 关键回归：大字报绝不能放在固定背景层里（否则下滑时会从半透明玻璃小卡缝隙里透出巨大温度数字）
+  assert.ok(!sceneUi.SCENE_MARKUP.includes("awc-hero"), "SCENE_MARKUP 不应包含固定在背景上的大字报");
+  assert.ok(sceneUi.SCENE_HERO_MARKUP.includes('class="awc-hero__temp"'));
+  assert.ok(sceneUi.SCENE_HERO_MARKUP.includes('class="awc-hero__city"'));
   assert.ok(!sceneUi.SCENE_MARKUP.includes("awc-lights"));
   assert.ok(!sceneUi.SCENE_MARKUP.includes("campus-windows"));
   // CSS 同步清理：无校园画稿样式与地点样式
@@ -1222,11 +1228,19 @@ test("首屏：withFirstScreen 插入情景、把 hero 换成主卡并在其后�
   ]) {
     assert.ok(out.includes(cls), `主卡缺少 ${cls}`);
   }
-  // 大字报三项（天气现象胶囊 / 实时气温 / 最高最低）也在情景内
-  for (const cls of ["awc-hero__pill", "awc-hero__temp", "awc-hero__range"]) {
+  // 大字报（城市 / 温度 / 天气词 / 最高最低）在 .awc-today 内（随 .awu-scroll 一起滚动），不在固定画布内
+  for (const cls of ["awc-hero__city", "awc-hero__pill", "awc-hero__temp", "awc-hero__range"]) {
     assert.ok(out.includes(cls), `大字报缺少 ${cls}`);
   }
-  assert.ok(out.includes("↓ 下滑查看更多"));
+  const sceneEnd = out.indexOf("</section>", sceneAt);
+  const todayAt = out.indexOf('class="awc-today"');
+  const heroTempAt = out.indexOf('class="awc-hero__temp"');
+  assert.ok(sceneEnd > 0 && sceneEnd < todayAt && todayAt < heroTempAt && heroTempAt < mainAt,
+    "大字报应排在天空背景结束之后、降水主卡之前（随滚动流移动）");
+  const generatedUi0 = artifactModule("ui/generated.js");
+  const fullExpanded = firstUi.withFirstScreen(pages.expandOwnerHtml(generatedUi0.WEATHER_UI_HTML));
+  assert.ok(fullExpanded.indexOf('class="awu-scroll"') < fullExpanded.indexOf('class="awc-hero__temp"'), "大字报位于 .awu-scroll 滚动容器内");
+  assert.ok(out.includes("下滑查看更多"));
   // 找不到 hero 锚点时原样返回
   assert.equal(firstUi.withFirstScreen("<div></div>"), "<div></div>");
 });
@@ -1257,8 +1271,8 @@ test("首屏：Liquid Glass 亮系（Chromium 108 可用），不含禁区语法
   const css = firstUi.FIRST_SCREEN_CSS;
   assert.ok(css.includes(".hero.awc-main"));
   assert.ok(css.includes(".awc-dock"));
-  assert.ok(css.includes("-webkit-backdrop-filter: blur(18px) saturate(155%)"));
-  assert.ok(css.includes("linear-gradient(145deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.54))"));
+  assert.ok(css.includes("backdrop-filter: blur(20px) saturate(170%)"));
+  assert.ok(css.includes("linear-gradient(150deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.34) 100%)"));
   for (const banned of ["color-mix(", "oklch(", "lch(", "text-wrap:balance", "& {"]) {
     assert.ok(!css.includes(banned), `FIRST_SCREEN_CSS 出现禁区语法 ${banned}`);
   }
@@ -1373,116 +1387,106 @@ test("今日指标条：插入位置、结构与「只给事实不给建议」",
 });
 
 // ---------------------------------------------------------------------------
-// 官方气象预警（NMC，三道关）
-// ---------------------------------------------------------------------------
+// 官方气象预警（和风天气 Weather Alert v1）
 
 const alarm = artifactModule("weather/alarm.js");
 
-function alarmListPayload(list) {
-  return { data: { page: { list } } };
+function qwAlert(overrides) {
+  return Object.assign({
+    id: "a1",
+    senderName: "海口市气象台",
+    issuedTime: "2026-12-30T09:00+08:00",
+    expireTime: "2026-12-31T09:00+08:00",
+    headline: "海口市气象台发布暴雨橙色预警信号",
+    description: "海口市美兰区东部3小时内降雨量将达50毫米以上，请注意防范。",
+    eventType: { name: "暴雨", code: "0201" },
+    color: { code: "orange", red: 255, green: 128, blue: 0, alpha: 1 },
+    messageType: { code: "alert", supersedes: [] },
+    instruction: "关好门窗，注意安全。",
+  }, overrides || {});
 }
 
-const ALARM_DETAIL_HTML =
-  "<html><body><div class='alarm'>" +
-  "<p>海口市气象台2026年12月30日09时00分发布暴雨橙色预警信号：海口市美兰区东部3小时内降雨量将达50毫米以上，请注意防范。</p>" +
-  "</div></body></html>";
+const QW_NOW = Date.parse("2026-12-30T12:00:00+08:00");
 
-test("预警：标题拆分与级别识别", () => {
-  assert.deepEqual(alarm.alarmSplit("海口市气象台发布暴雨橙色预警信号"), [
-    "海口市气象台",
-    "暴雨橙色预警信号",
-  ]);
-  assert.deepEqual(alarm.alarmSplit("只有一句没有发布"), ["", "只有一句没有发布"]);
+test("和风预警：颜色代码映射级别，color 缺失时回退标题文字", () => {
+  assert.equal(alarm.colorCodeToLevel("red"), "红色");
+  assert.equal(alarm.colorCodeToLevel("amber"), "橙色");
+  assert.equal(alarm.colorCodeToLevel("yellow"), "黄色");
+  assert.equal(alarm.colorCodeToLevel("blue"), "蓝色");
+  assert.equal(alarm.colorCodeToLevel("purple"), "");
+  const parsed = alarm.parseQWeatherAlerts({
+    alerts: [qwAlert({ color: { code: "purple" }, headline: "海口市气象台发布冰雹红色预警信号" })],
+  }, QW_NOW);
+  assert.equal(parsed.items[0].level, "红色", "color 未识别时按标题里的「红色」兜底");
 });
 
-test("预警：三道关（本地台 / 与在校学生有关 / 影响范围覆盖本校）", () => {
-  // 本地台 + 常见现象 → 留
-  assert.equal(alarm.alarmKeep("海口市气象台", "暴雨橙色预警信号", ""), true);
-  assert.equal(alarm.alarmKeep("海南省气象台", "台风橙色预警信号", ""), true);
-  // 非本地台 → 丢
-  assert.equal(alarm.alarmKeep("三亚市气象台", "暴雨橙色预警信号", ""), false);
-  assert.equal(alarm.alarmKeep("海南省气象台", "海上大风蓝色预警信号", ""), false);
-  // 正文点名海口 / 美兰 → 留；点名其他市县 → 丢
-  assert.equal(alarm.scopeOk("海口市气象台", "海口市美兰区东部将出现强降水", "暴雨橙色预警信号"), true);
-  assert.equal(alarm.scopeOk("海口市气象台", "三亚市东部将出现强降水", "暴雨橙色预警信号"), false);
-  assert.equal(alarm.scopeOk("海南省气象台", "琼州海峡海面风力增大", "大风蓝色预警信号"), false);
+test("和风预警：过滤 cancel / 被取代 / 已过期，按红→橙→黄→蓝排序并保留正文与归因", () => {
+  const parsed = alarm.parseQWeatherAlerts({
+    metadata: { attributions: ["https://developer.qweather.com/attribution.html"] },
+    alerts: [
+      qwAlert({ id: "y1", eventType: { name: "大雾" }, color: { code: "yellow" }, headline: "大雾黄色预警", description: "大雾正文" }),
+      qwAlert({ id: "r1", eventType: { name: "暴雨" }, color: { code: "red" }, headline: "暴雨红色预警", description: "暴雨红色正文" }),
+      qwAlert({ id: "c1", messageType: { code: "cancel", supersedes: [] }, headline: "解除暴雨预警" }),
+      qwAlert({ id: "old1", messageType: { code: "update", supersedes: [] } }),
+      qwAlert({ id: "new1", messageType: { code: "update", supersedes: ["old1"] } }),
+      qwAlert({ id: "exp1", expireTime: "2026-12-30T11:00+08:00", headline: "已过期预警" }),
+    ],
+  }, QW_NOW);
+  assert.deepEqual(parsed.items.map((x) => x.id), ["r1", "new1", "y1"]);
+  assert.equal(parsed.items[0].body, "暴雨红色正文");
+  assert.equal(parsed.items[0].instruction, "关好门窗，注意安全。");
+  assert.equal(parsed.items[0].scope, "verified", "经纬度直查即为当地预警");
+  assert.equal(parsed.items[0].time, "2026/12/30 09:00");
+  assert.equal(parsed.attributions[0], "https://developer.qweather.com/attribution.html");
+  // 结构异常抛错；zeroResult 无 alerts 视为空
+  assert.throws(() => alarm.parseQWeatherAlerts({}));
+  assert.deepEqual(alarm.parseQWeatherAlerts({ zeroResult: true }, QW_NOW).items, []);
 });
 
-test("预警：解析列表（解除过滤 / 排序 / 结构异常抛错）", () => {
-  const list = alarm.parseAlarmList(
-    alarmListPayload([
-      { alertid: "1", title: "海口市气象台发布大雾黄色预警信号", issuetime: "2026/12/30 06:00" },
-      { alertid: "2", title: "海口市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:00" },
-      { alertid: "3", title: "海口市气象台解除暴雨橙色预警信号", issuetime: "2026/12/30 10:00" },
-      { alertid: "4", title: "三亚市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:30" },
-    ]),
-  );
-  assert.equal(list.length, 2);
-  // 级别高的排前面（橙色在黄色前）
-  assert.equal(list[0].id, "2");
-  assert.equal(list[0].level, "橙色");
-  assert.equal(list[1].level, "黄色");
-  assert.equal(list[0].body, "");
-  assert.equal(list[0].scope, "unverified");
-  // 结构异常必须抛错（不能装作「今天没预警」）
-  assert.throws(() => alarm.parseAlarmList({}));
-  assert.throws(() => alarm.parseAlarmList({ data: { page: {} } }));
-  assert.deepEqual(alarm.parseAlarmList(alarmListPayload([])), []);
-});
-
-test("预警：fetchAlarms 成功（列表 + 正文）与失败不冒充空", async () => {
+test("和风预警：fetchAlarms 走 v1 路径与 X-QW-Api-Key 请求头；未配 Key 或失败不冒充空", async () => {
+  let seenUrl = "";
+  let seenHeaders = null;
+  const creds = { apiHost: "https://abcxyz.qweatherapi.com/", apiKey: "TEST_KEY_123" };
   const ok = await alarm.fetchAlarms({
-    httpJson: async () => ({
-      ok: true,
-      value: alarmListPayload([
-        { alertid: "9", title: "海口市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:00" },
-      ]),
-    }),
-    httpText: async () => ({ ok: true, value: ALARM_DETAIL_HTML }),
+    credentials: creds,
+    latitude: 20.0309,
+    longitude: 110.3667,
+    nowMs: QW_NOW,
+    httpJson: async (url, _timeout, headers) => {
+      seenUrl = url;
+      seenHeaders = headers;
+      return { ok: true, value: { metadata: { attributions: [] }, alerts: [qwAlert()] } };
+    },
   });
   assert.equal(ok.ok, true);
   assert.equal(ok.items.length, 1);
-  assert.equal(ok.items[0].title, "海口市气象台发布暴雨橙色预警信号");
-  assert.equal(ok.items[0].scope, "verified");
-  assert.ok(ok.items[0].body.includes("降雨量将达50毫米以上"));
+  assert.equal(seenUrl, "https://abcxyz.qweatherapi.com/weatheralert/v1/current/20.03/110.37?localTime=true");
+  assert.equal(seenHeaders["X-QW-Api-Key"], "TEST_KEY_123");
+  assert.ok(!seenUrl.includes("key="), "不应同时使用 URL key= 参数（官方：混用认证会失败）");
 
-  // 列表接口失败 → ok:false（调用方保留上次结果，不能当成空数组）
+  const noKey = await alarm.fetchAlarms({ credentials: { apiHost: creds.apiHost, apiKey: "" } });
+  assert.equal(noKey.ok, false);
+  assert.ok(noKey.reason.includes("API Key"));
+
   const down = await alarm.fetchAlarms({
-    httpJson: async () => ({ ok: false, reason: "HTTP 500" }),
+    credentials: creds,
+    httpJson: async () => ({ ok: false, reason: "HTTP 401：invalid key" }),
   });
   assert.equal(down.ok, false);
-  assert.ok(down.reason.includes("HTTP 500"));
+  assert.ok(down.reason.includes("HTTP 401"));
 
-  // 拿不到正文 → 保留预警，但范围标未核实
-  const noBody = await alarm.fetchAlarms({
-    httpJson: async () => ({
-      ok: true,
-      value: alarmListPayload([
-        { alertid: "9", title: "海口市气象台发布暴雨橙色预警信号", issuetime: "2026/12/30 09:00" },
-      ]),
-    }),
-    httpText: async () => ({ ok: false, reason: "timeout" }),
-  });
-  assert.equal(noBody.ok, true);
-  assert.equal(noBody.items.length, 1);
-  assert.equal(noBody.items[0].scope, "unverified");
-  assert.equal(noBody.items[0].body, "");
-
-  // 空列表（结构正确）才是真正的「没有预警」
   const empty = await alarm.fetchAlarms({
-    httpJson: async () => ({ ok: true, value: alarmListPayload([]) }),
+    credentials: creds,
+    httpJson: async () => ({ ok: true, value: { metadata: { zeroResult: true, attributions: [] }, zeroResult: true, alerts: [] } }),
   });
   assert.equal(empty.ok, true);
   assert.equal(empty.items.length, 0);
 });
 
-test("预警：正文提取与时间显示", () => {
-  const body = alarm.alarmBodyFromHtml(ALARM_DETAIL_HTML);
-  assert.ok(body.startsWith("海口市美兰区东部"));
-  assert.equal(alarm.alarmBodyFromHtml("<div>无内容</div>"), "");
+test("预警：时间显示（支持 YYYY/MM/DD 与 ISO）", () => {
   const now = new Date(2026, 11, 30, 12, 0, 0);
   assert.equal(alarm.alarmTimeText("2026/12/30 09:00", now), "09:00");
-  assert.equal(alarm.alarmTimeText("2026/12/29 23:10", now), "12/29 23:10");
+  assert.equal(alarm.alarmTimeText("2026-12-29T23:10+08:00", now), "12/29 23:10");
   assert.equal(alarm.alarmTimeText("", now), "");
 });
 
@@ -1534,6 +1538,356 @@ test("视图：提醒卡优先原样转述官方预警，并区分「无预警�
   assert.equal(legacy.alertCountText, "2 项");
 });
 
+// ---------------------------------------------------------------------------
+// 本轮修复回归测试（2027-01-02 实测发现的问题，逐条固化防回归）
+// ---------------------------------------------------------------------------
+
+test("和风预警：metadata.zeroResult=true 且无 alerts 字段时视为无预警（不误报失败）", () => {
+  const attrs = ["https://developer.qweather.com/attribution.html", "当前预警数据可能存在延迟或信息过时，以官方数据发布为准。"];
+  const r1 = alarm.parseQWeatherAlerts({ metadata: { zeroResult: true, attributions: attrs } }, QW_NOW);
+  assert.deepEqual(r1.items, []);
+  assert.deepEqual(r1.attributions, attrs);
+  const r2 = alarm.parseQWeatherAlerts({ metadata: { zeroResult: false, attributions: attrs }, alerts: [] }, QW_NOW);
+  assert.deepEqual(r2.items, []);
+  assert.throws(() => alarm.parseQWeatherAlerts({ metadata: { zeroResult: false } }, QW_NOW));
+});
+
+test("和风预警：不传 nowMs 时也默认按当前时间过滤过期预警", () => {
+  const past = new Date(Date.now() - 3600 * 1000).toISOString();
+  const future = new Date(Date.now() + 3600 * 1000).toISOString();
+  const parsed = alarm.parseQWeatherAlerts({
+    alerts: [
+      qwAlert({ id: "expired", expireTime: past }),
+      qwAlert({ id: "active", expireTime: future }),
+    ],
+  });
+  assert.deepEqual(parsed.items.map((x) => x.id), ["active"]);
+  const fetchedPromise = alarm.fetchAlarms({
+    credentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "K" },
+    httpJson: async () => ({ ok: true, value: { alerts: [qwAlert({ id: "expired", expireTime: past }), qwAlert({ id: "active", expireTime: future })] } }),
+  });
+  return fetchedPromise.then((res) => {
+    assert.equal(res.ok, true);
+    assert.deepEqual(res.items.map((x) => x.id), ["active"], "fetchAlarms 不传 nowMs 也要过滤过期项");
+  });
+});
+
+test("和风预警：apiHost 缺失或填公共旧域名时返回 config 错误且不发请求；错误按 HTTP 状态分类", async () => {
+  let calls = 0;
+  const fakeHttp = async () => { calls += 1; return { ok: true, value: { alerts: [] } }; };
+  const noHost = await alarm.fetchAlarms({ credentials: { apiHost: "", apiKey: "K" }, httpJson: fakeHttp });
+  assert.equal(noHost.ok, false);
+  assert.equal(noHost.kind, "config");
+  const pubHost = await alarm.fetchAlarms({ credentials: { apiHost: "https://devapi.qweather.com", apiKey: "K" }, httpJson: fakeHttp });
+  assert.equal(pubHost.ok, false);
+  assert.equal(pubHost.kind, "config");
+  const badScheme = await alarm.fetchAlarms({ credentials: { apiHost: "http://abc.qweatherapi.com", apiKey: "K" }, httpJson: fakeHttp });
+  assert.equal(badScheme.ok, false);
+  assert.equal(calls, 0, "配置非法时绝不发出网络请求");
+  const auth401 = await alarm.fetchAlarms({ credentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "BAD" }, httpJson: async () => ({ ok: false, reason: "HTTP 401：Unauthorized" }) });
+  assert.equal(auth401.kind, "auth");
+  const auth403 = await alarm.fetchAlarms({ credentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "K" }, httpJson: async () => ({ ok: false, reason: "HTTP 403：No Credit" }) });
+  assert.equal(auth403.kind, "auth");
+  const rate429 = await alarm.fetchAlarms({ credentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "K" }, httpJson: async () => ({ ok: false, reason: "HTTP 429：Too Many Requests" }) });
+  assert.equal(rate429.kind, "rate-limit");
+});
+
+test("视图：多条官方预警展开全文全部可见；失败保留上次预警时首屏条与提醒卡仍可用并标非实时；来源只在设置页出现", () => {
+  const snapshot = snapshotOf(forecastPayload());
+  const makeItem = (i, color) => ({
+    id: "a" + i, title: "海口市气象台发布" + i + "号预警", issuer: "海口市气象台", signal: "暴雨橙色预警信号",
+    level: "橙色", time: "2027/01/02 10:00", body: "第 " + i + " 条官方正文原文", scope: "verified", colorCode: color || "orange",
+  });
+  const stOk = readyStateOf(snapshot, {
+    alarms: { status: "ok", items: [makeItem(1), makeItem(2)], error: "", fetchedAt: 100, attributions: ["https://developer.qweather.com/attribution.html", "当前预警数据可能存在延迟或信息过时，以官方数据发布为准。"] },
+  });
+  const vOk = buildWeatherView(stOk);
+  assert.equal(vOk.heroAlert.show, true);
+  assert.ok(vOk.alertDetailText.includes("第 1 条官方正文原文") && vOk.alertDetailText.includes("第 2 条官方正文原文"), "多条预警正文全部展示");
+  assert.ok(!vOk.alertText.includes("和风天气"), "提醒卡正文不含来源名");
+  assert.ok(!vOk.heroAlert.title.includes("和风天气"), "首屏预警条不含来源名");
+  assert.ok(vOk.settings.attributionText.includes("和风天气") && vOk.settings.attributionText.includes("https://developer.qweather.com/attribution.html"), "设置页角落展示来源与归因 URL 原文");
+
+  const vErrKeep = buildWeatherView(readyStateOf(snapshot, {
+    alarms: { status: "error", items: [makeItem(1), makeItem(2)], error: "HTTP 429", fetchedAt: 100, attributions: [] },
+  }));
+  assert.equal(vErrKeep.heroAlert.show, true, "刷新失败但保留上次预警时首屏预警条仍展示");
+  assert.ok(vErrKeep.heroAlert.timeText.includes("非实时"));
+  assert.ok(vErrKeep.alertCountText.includes("非实时"));
+  assert.ok(vErrKeep.alertDetailText.includes("第 2 条官方正文原文"), "刷新失败时提醒卡仍可展开上次正文");
+
+  const vConfig = buildWeatherView(readyStateOf(snapshot, {
+    alarms: { status: "error", items: [], error: "未配置和风天气 API Key", fetchedAt: 0 },
+  }));
+  assert.equal(vConfig.alertCountText, "官方预警未获取");
+  assert.ok(vConfig.settings.alarmStateText.includes("未配置"));
+});
+
+test("服务层：和风预警独立节流——天气失败重试不打爆和风；401 冷却；最小间隔内不重复请求；归因缓存保留", async () => {
+  const serviceMod = artifactModule("weather/service.js");
+  const store = new Map();
+  const storage = {
+    get: async (k) => store.get(k) ?? null,
+    set: async (k, v) => { store.set(k, v); },
+  };
+  const logger = { info() {}, warn() {}, error() {}, debug() {} };
+  let nowVal = 1_700_000_000_000;
+  const now = () => nowVal;
+  let qwCalls = 0;
+  let qwStatus = 200;
+  let omOk = true;
+  const http = async (url) => {
+    if (url.includes("/weatheralert/v1/")) {
+      qwCalls += 1;
+      if (qwStatus !== 200) return { ok: false, reason: "HTTP " + qwStatus + "：err" };
+      return { ok: true, value: { metadata: { zeroResult: false, attributions: ["ATTR_LINE_1"] }, alerts: [qwAlert({ expireTime: new Date(nowVal + 3600000).toISOString() })] } };
+    }
+    if (url.includes("air-quality")) return { ok: true, value: { current: { pm2_5: 20 } } };
+    if (!omOk) return { ok: false, reason: "network down" };
+    return { ok: true, value: forecastPayload() };
+  };
+
+  // 场景 A：和风 401 + 天气正常 -> 1 小时内只请求 1 次和风；天气失败重试也不触发和风
+  qwStatus = 401;
+  omOk = true;
+  let svc = serviceMod.createWeatherService({
+    storage, logger, http, now, autoRefreshMs: 0, retryDelaysMs: [], alarmMinIntervalMs: 10 * 60 * 1000,
+    alarmCredentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "K" },
+  });
+  await svc.refresh("initial");
+  assert.equal(qwCalls, 1, "首次拉取 1 次");
+  nowVal += 10 * 60 * 1000; // 过 10 分钟
+  omOk = false;
+  await svc.refresh("auto");
+  await svc.refresh("retry");
+  await svc.refresh("retry");
+  assert.equal(qwCalls, 1, "401 冷却期内（且未满间隔）绝不再请求和风");
+  nowVal += 55 * 60 * 1000; // 共过 65 分钟 > 60 分钟冷却
+  omOk = true;
+  qwStatus = 200;
+  await svc.refresh("after-cooldown");
+  assert.equal(qwCalls, 2, "冷却结束后自动恢复拉取");
+  assert.equal(svc.getState().alarms.attributions[0], "ATTR_LINE_1");
+  svc.stop();
+
+  // 场景 B：天气正常定时每 2 分钟刷一次（alarmMinInterval=10min），和风只在满 10 分钟时才重拉
+  qwCalls = 0;
+  qwStatus = 200;
+  svc = serviceMod.createWeatherService({
+    storage, logger, http, now, autoRefreshMs: 0, retryDelaysMs: [], alarmMinIntervalMs: 10 * 60 * 1000,
+    alarmCredentials: { apiHost: "https://abcxyz.qweatherapi.com", apiKey: "K" },
+  });
+  await svc.refresh("t0");
+  nowVal += 2 * 60 * 1000;
+  await svc.refresh("t2");
+  nowVal += 4 * 60 * 1000;
+  await svc.refresh("t6");
+  assert.equal(qwCalls, 1, "6 分钟内连续刷新 3 次只打 1 次和风");
+  nowVal += 5 * 60 * 1000;
+  await svc.refresh("t11");
+  assert.equal(qwCalls, 2, "满 11 分钟后允许再拉一次");
+  svc.stop();
+
+  // 场景 C：未配置凭据（kind=config）不锁冷却，凭据补齐后下一次刷新立即可成功
+  qwCalls = 0;
+  const svcCfg = serviceMod.createWeatherService({
+    storage: { get: async () => null, set: async () => {} }, logger, http, now, autoRefreshMs: 0, retryDelaysMs: [], alarmMinIntervalMs: 0,
+    alarmCredentials: { apiHost: "", apiKey: "" },
+  });
+  await svcCfg.refresh("no-key");
+  assert.equal(svcCfg.getState().alarms.status, "error");
+  assert.equal(qwCalls, 0);
+  svcCfg.stop();
+});
+
+test("首屏与全局 CSS：补齐体感/湿度图标字形、暗色主题覆盖未来/趋势/空气/设置全部文字、无 B/C 死布局与禁区语法", () => {
+  const css = firstUi.FIRST_SCREEN_CSS;
+  assert.ok(css.includes(".bi-thermometer-half::before") && css.includes("\\f5cd"));
+  assert.ok(css.includes(".bi-moisture::before") && css.includes("\\f493"));
+  for (const cls of [".awu-day__desc", ".awu-day__min", ".awu-day__max", ".awu-card__title", ".awu-air__value", ".awu-pollutant__value", ".awu-setting__name", ".awu-setting__value"]) {
+    assert.ok(css.includes('[data-tone="dark"] ' + cls), "暗色主题缺少 " + cls);
+  }
+  assert.ok(!css.includes('data-layout="b"') && !css.includes('data-layout="c"'));
+  const modalCss = artifactModule("ui/modal.js").MODAL_SCROLL_CSS;
+  assert.ok(!modalCss.includes("flex-basis: auto"));
+  assert.ok(modalCss.includes("scrollbar-width: none"));
+});
+test("和风凭据走环境变量：fetchAlarms 默认从 process.env 读取；本地 JSON 经 with:qweather 注入", async () => {
+  const cp = require("node:child_process");
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const alarmJs = path.join(ARTIFACT_DIR, "weather", "alarm.js");
+  // 子进程 1：设置环境变量后 fetchAlarms 直接读到并发请求（带 X-QW-Api-Key 头）
+  const code1 = [
+    "const alarm = require(" + JSON.stringify(alarmJs) + ");",
+    "const httpJson = async (url, ms, headers) => ({ ok: true, value: { metadata: { zeroResult: true, attributions: [] }, zeroResult: true, alerts: [] } });",
+    "alarm.defaultHttpJsonRef = null;",
+  ].join("\n");
+  // 直接在当前进程临时设 process.env 测试 qweatherCredentials
+  const prevHost = process.env.QWEATHER_API_HOST;
+  const prevKey = process.env.QWEATHER_API_KEY;
+  try {
+    process.env.QWEATHER_API_HOST = "https://envhost123.re.qweatherapi.com/";
+    process.env.QWEATHER_API_KEY = "ENV_ONLY_TEST_KEY";
+    const cred = alarm.qweatherCredentials();
+    assert.equal(cred.apiHost, "https://envhost123.re.qweatherapi.com");
+    assert.equal(cred.apiKey, "ENV_ONLY_TEST_KEY");
+  } finally {
+    if (prevHost === undefined) delete process.env.QWEATHER_API_HOST; else process.env.QWEATHER_API_HOST = prevHost;
+    if (prevKey === undefined) delete process.env.QWEATHER_API_KEY; else process.env.QWEATHER_API_KEY = prevKey;
+  }
+
+  // 子进程 2：通过 with-qweather.js 注入临时 JSON 文件，子进程里 qweatherCredentials() 能读到、且产物目录不含该值
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "qw-env-test-"));
+  const jsonFile = path.join(tmpDir, "qweather.local.json");
+  const SECRET = "CHILD_PROC_SECRET_13579";
+  fs.writeFileSync(jsonFile, JSON.stringify({ apiHost: "https://jsonhost.qweatherapi.com", apiKey: SECRET }));
+  try {
+    const projectRoot = path.resolve(__dirname, "..");
+    const probe = "const { qweatherCredentials } = require(" + JSON.stringify(alarmJs) + "); const c = qweatherCredentials(); if (c.apiKey !== " + JSON.stringify(SECRET) + " || c.apiHost !== " + JSON.stringify("https://jsonhost.qweatherapi.com") + ") process.exit(3);";
+    cp.execFileSync(process.execPath, [
+      path.join(projectRoot, "scripts", "with-qweather.js"),
+      process.execPath, "-e", probe,
+    ], { env: { ...process.env, QWEATHER_LOCAL_CONFIG: jsonFile }, timeout: 20000, stdio: "pipe" });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+test("网络层 gzip 解压：和风网关强制返回 gzip 时 defaultHttpJson 能正确解压解析 JSON", async () => {
+  const https = require("node:https");
+  const zlib = require("node:zlib");
+  const { EventEmitter } = require("node:events");
+  const { defaultHttpJson } = artifactModule("weather/client.js");
+  const originalGet = https.get;
+  const payload = { metadata: { zeroResult: true, attributions: [] }, alerts: [] };
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
+  https.get = (url, _opts, cb) => {
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = { "content-encoding": "gzip", "content-type": "application/json" };
+      res.destroy = () => {};
+      cb(res);
+      setImmediate(() => {
+        // 分两片发送真实 Buffer，测试跨 chunk 拼接
+        res.emit("data", gz.subarray(0, 10));
+        res.emit("data", gz.subarray(10));
+        res.emit("end");
+      });
+    };
+    return req;
+  };
+  try {
+    const r = await defaultHttpJson("https://example.invalid/weatheralert/v1/current/20.03/110.37", 3000);
+    assert.equal(r.ok, true, r.ok ? "" : "请求应成功：" + r.reason);
+    assert.deepEqual(r.value, payload);
+  } finally {
+    https.get = originalGet;
+  }
+});
+test("预警镜像：中文城市名解析 / URL 拼接（URL 编码 + ?t= 破缓存）", () => {
+  assert.equal(alarm.resolveMirrorCity("海口美兰区"), "海口");
+  assert.equal(alarm.resolveMirrorCity("海口"), "海口");
+  assert.equal(alarm.resolveMirrorCity("乌鲁木齐米东区"), "乌鲁木齐米东区");
+  assert.equal(alarm.resolveMirrorCity("福州市"), "福州");
+  assert.equal(alarm.resolveMirrorCity("防城港"), "防城港");
+  assert.equal(alarm.resolveMirrorCity("北京"), null);
+  assert.equal(alarm.resolveMirrorCity(""), null);
+  assert.equal(alarm.buildAlarmMirrorUrl("海口", { cacheBust: 1700000000000 }), "https://api-chn-1.theflashstar.com/api/wallpaperapi/200914/Weather_warning/%E6%B5%B7%E5%8F%A3.json?t=1700000000000");
+  assert.equal(alarm.buildAlarmMirrorUrl("海口", { base: "https://example.test/x" }), "https://example.test/x/%E6%B5%B7%E5%8F%A3.json");
+});
+
+test("预警镜像：未配和风 Key 时 fetchAlarms 自动走镜像；UTC（Z）时间换算为北京时间", async () => {
+  let seenUrl = "";
+  let seenHeaders = null;
+  const res = await alarm.fetchAlarms({
+    city: "海口美兰区",
+    nowMs: QW_NOW,
+    httpJson: async (url, _timeout, headers) => {
+      seenUrl = url;
+      seenHeaders = headers;
+      return { ok: true, value: {
+        metadata: { tag: "t", zeroResult: false, attributions: ["国家预警信息发布中心", "当前预警数据可能存在延迟或信息过时，以官方数据发布为准。"] },
+        alerts: [qwAlert({ issuedTime: "2027-01-02T02:06Z", expireTime: "2027-01-03T02:06Z", effectiveTime: "2027-01-02T02:06Z" })],
+      } };
+    },
+  });
+  assert.equal(res.ok, true, res.ok ? "" : res.reason);
+  assert.equal(res.source, "mirror");
+  assert.equal(res.items.length, 1);
+  assert.ok(seenUrl.startsWith("https://api-chn-1.theflashstar.com/api/wallpaperapi/200914/Weather_warning/"));
+  assert.ok(seenUrl.includes(encodeURIComponent("海口") + ".json"), "按中文城市名取 .json：" + seenUrl);
+  assert.ok(!seenUrl.includes("?t="), "默认不带 ?t=（CDN 未缓存时无意义，将来开缓存能吃到）");
+  assert.equal(seenHeaders["X-QW-Api-Key"], undefined, "镜像不需要也不应该带 Key 头");
+  assert.equal(res.items[0].time, "2027/01/02 10:06", "UTC 02:06 → 北京时间 10:06");
+  assert.equal(res.attributions[0], "国家预警信息发布中心");
+});
+
+test("预警镜像：城市不在支持列表 / HTTP 404 时返回 config 类明确失败（不发请求 / 不冒充无预警）", async () => {
+  let called = 0;
+  const no = await alarm.fetchAlarms({ city: "北京市", source: "mirror", httpJson: async () => { called += 1; return { ok: true, value: { alerts: [] } }; } });
+  assert.equal(no.ok, false);
+  assert.equal(no.kind, "config");
+  assert.ok(no.reason.includes("不在预警镜像支持范围"));
+  assert.equal(called, 0, "不支持的城市不应发请求");
+  const nf = await alarm.fetchAlarmsFromMirror({ city: "海口", httpJson: async () => ({ ok: false, reason: "HTTP 404" }) });
+  assert.equal(nf.ok, false);
+  assert.equal(nf.kind, "config");
+  assert.ok(nf.reason.includes("预警镜像暂无「海口」的数据"), nf.reason);
+  // 镜像超时必须明显长于和风直连的 6 秒（实测镜像源站 0.8s~21s 抖动）
+  let seenTimeout = 0;
+  await alarm.fetchAlarmsFromMirror({ city: "海口", httpJson: async (_u, timeout) => { seenTimeout = timeout; return { ok: true, value: { alerts: [] } }; } });
+  assert.equal(seenTimeout, 15000, "镜像超时 15 秒");
+  // 环境变量可强制带 ?t=
+  const prevBust = process.env.WEATHER_ALARM_MIRROR_CACHE_BUST;
+  let bustUrl = "";
+  try {
+    process.env.WEATHER_ALARM_MIRROR_CACHE_BUST = "1";
+    await alarm.fetchAlarmsFromMirror({ city: "海口", nowMs: 1700000000000, httpJson: async (u) => { bustUrl = u; return { ok: true, value: { alerts: [] } }; } });
+  } finally {
+    if (prevBust === undefined) delete process.env.WEATHER_ALARM_MIRROR_CACHE_BUST; else process.env.WEATHER_ALARM_MIRROR_CACHE_BUST = prevBust;
+  }
+  assert.ok(bustUrl.includes("?t=1700000000000"), "环境变量强制 cache bust：" + bustUrl);
+});
+
+test("预警镜像：chooseAlarmDataSource 自动选择规则（有凭据→qweather，无→mirror，可环境变量强制）", () => {
+  assert.equal(alarm.chooseAlarmDataSource({}), "mirror");
+  assert.equal(alarm.chooseAlarmDataSource({ credentials: { apiHost: "", apiKey: "" } }), "qweather");
+  assert.equal(alarm.chooseAlarmDataSource({ source: "mirror", credentials: { apiHost: "x", apiKey: "y" } }), "mirror");
+  const prev = process.env.WEATHER_ALARM_SOURCE;
+  try {
+    process.env.WEATHER_ALARM_SOURCE = "qweather";
+    assert.equal(alarm.chooseAlarmDataSource({}), "qweather");
+    process.env.WEATHER_ALARM_SOURCE = "mirror";
+    assert.equal(alarm.chooseAlarmDataSource({}), "mirror");
+  } finally {
+    if (prev === undefined) delete process.env.WEATHER_ALARM_SOURCE; else process.env.WEATHER_ALARM_SOURCE = prev;
+  }
+});
+
+test("服务层：无和风凭据时预警自动走镜像（城市名 海口美兰区 → 海口.json），状态 ok/source=mirror", async () => {
+  const serviceMod = artifactModule("weather/service.js");
+  const store = new Map();
+  const storage = { get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); } };
+  const logger = { info() {}, warn() {}, error() {}, debug() {} };
+  const nowVal = 1_700_000_000_000;
+  const seen = [];
+  const http = async (url) => {
+    seen.push(url);
+    if (url.includes("Weather_warning")) return { ok: true, value: { metadata: { zeroResult: true, attributions: [] }, alerts: [] } };
+    if (url.includes("air-quality")) return { ok: true, value: { current: { pm2_5: 20 } } };
+    return { ok: true, value: forecastPayload() };
+  };
+  const svc = serviceMod.createWeatherService({ storage, logger, http, now: () => nowVal, autoRefreshMs: 0, retryDelaysMs: [] });
+  await svc.refresh("mirror-test");
+  const st = svc.getState();
+  assert.equal(st.alarms.status, "ok");
+  assert.equal(st.alarms.source, "mirror");
+  assert.ok(seen.some((u) => u.includes(encodeURIComponent("海口") + ".json")), "应请求 海口.json");
+  svc.stop();
+});
 // ---------------------------------------------------------------------------
 // 执行
 // ---------------------------------------------------------------------------

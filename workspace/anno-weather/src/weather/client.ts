@@ -28,7 +28,11 @@ import type {
 export type JsonResult = { ok: true; value: unknown } | { ok: false; reason: string };
 
 /** 可注入的 JSON GET 实现（默认走 node:https） */
-export type HttpJson = (url: string, timeoutMs?: number) => Promise<JsonResult>;
+export type HttpJson = (
+  url: string,
+  timeoutMs?: number,
+  headers?: Record<string, string>,
+) => Promise<JsonResult>;
 
 export const REQUEST_TIMEOUT_MS = 15000;
 /** 每日预报天数（「未来」页面按天展示；Open-Meteo 的每日接口直接支持 7 天） */
@@ -279,6 +283,7 @@ export function parseAirQuality(payload: unknown): AirQuality | null {
  */
 interface HttpsResponseLike {
   statusCode?: number;
+  headers?: Record<string, string | string[] | undefined>;
   on(
     event: "data",
     cb: (chunk: { length?: number; toString?: (enc?: string) => string }) => void,
@@ -303,8 +308,96 @@ interface HttpsModuleLike {
   ): HttpsRequestLike;
 }
 
+// ---------------------------------------------------------------------------
+// 响应字节收集与 gzip / deflate 解压（和风 v1 网关强制返回 Content-Encoding: gzip，
+// 即使客户端声明 accept-encoding: identity 也不解压；不处理的话 JSON.parse 必失败）
+// ---------------------------------------------------------------------------
+
+interface ZlibLike {
+  gunzipSync(buffer: unknown): { toString(enc: string): string };
+  inflateSync(buffer: unknown): { toString(enc: string): string };
+}
+interface BufferCtorLike {
+  isBuffer(value: unknown): boolean;
+  from(value: string, encoding?: string): unknown;
+  concat(list: unknown[]): unknown;
+}
+interface DecodedBufLike {
+  toString(enc: string): string;
+  readUInt8(offset: number): number;
+}
+
+/**
+ * 收集响应原始字节并按需解压（gzip / deflate / 纯文本 UTF-8）。
+ * 注意：和风网关即使收到 accept-encoding: identity 也会返回 Content-Encoding: gzip，
+ * 所以必须按 content-encoding 或 gzip 魔数（0x1f 0x8b）解压；同时兼容测试桩传入的非 Buffer 块。
+ */
+function readResponseText(
+  response: HttpsResponseLike,
+  timeoutMs: number,
+  onDone: (text: string) => void,
+  onFail: (reason: string) => void,
+): void {
+  let chunks: unknown[] = [];
+  let byteLength = 0;
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    onFail(`请求超时（${timeoutMs}ms）`);
+  }, timeoutMs);
+  const done = (fn: () => void) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    fn();
+  };
+  response.on("data", (chunk: unknown) => {
+    if (settled) return;
+    const len = (chunk as { length?: number })?.length ?? 0;
+    byteLength += len;
+    if (byteLength > 4 * 1024 * 1024) {
+      done(() => onFail("响应体过大"));
+      try { response.destroy?.(); } catch { /* ignore */ }
+      return;
+    }
+    chunks.push(chunk);
+  });
+  response.on("end", () => {
+    done(() => {
+      try {
+        const zlib = require("node:zlib") as ZlibLike;
+        const BufferLike = (require("node:buffer") as { Buffer: BufferCtorLike }).Buffer;
+        const realChunks = chunks.map((c) =>
+          BufferLike.isBuffer(c)
+            ? c
+            : BufferLike.from(String((c as { toString?(enc?: string): string })?.toString?.("utf8") ?? "") as string, "utf8"),
+        );
+        const buf = BufferLike.concat(realChunks) as DecodedBufLike;
+        const headers = response.headers || {};
+        const encRaw = headers["content-encoding"];
+        const encoding = String(Array.isArray(encRaw) ? encRaw.join(",") : (encRaw || "")).toLowerCase();
+        const isGzipMagic = buf.toString("hex") !== "" && (() => {
+          try { return buf.readUInt8(0) === 0x1f && buf.readUInt8(1) === 0x8b; } catch { return false; }
+        })();
+        if (encoding.includes("gzip") || isGzipMagic) {
+          onDone(zlib.gunzipSync(buf).toString("utf8"));
+        } else if (encoding.includes("deflate")) {
+          onDone(zlib.inflateSync(buf).toString("utf8"));
+        } else {
+          onDone(buf.toString("utf8"));
+        }
+      } catch (error) {
+        onFail(`响应解压失败：${errorText(error)}`);
+      }
+    });
+  });
+  response.on("error", () => done(() => onFail("读取响应流失败")));
+  response.on("aborted", () => done(() => onFail("响应被中断")));
+}
+
 /** 默认实现：Node 内置 https，带超时、响应体上限与 JSON 解析错误归一 */
-export const defaultHttpJson: HttpJson = (url, timeoutMs = REQUEST_TIMEOUT_MS) =>
+export const defaultHttpJson: HttpJson = (url, timeoutMs = REQUEST_TIMEOUT_MS, extraHeaders) =>
   new Promise<JsonResult>((resolve) => {
     let settled = false;
     let request: HttpsRequestLike | null = null;
@@ -333,121 +426,53 @@ export const defaultHttpJson: HttpJson = (url, timeoutMs = REQUEST_TIMEOUT_MS) =
         finish({ ok: false, reason: `请求超时（${timeoutMs}ms）` });
       }, timeoutMs);
 
+      const headers: Record<string, string> = {
+        accept: "application/json",
+        "accept-encoding": "gzip",
+        "user-agent": "anno-weather/0.1",
+      };
+      if (extraHeaders) {
+        for (const key of Object.keys(extraHeaders)) headers[key] = extraHeaders[key];
+      }
+
       request = https.get(
         url,
-        { headers: { accept: "application/json", "user-agent": "anno-weather/0.1" } },
+        { headers },
         (response) => {
           try {
             const status = typeof response?.statusCode === "number" ? response.statusCode : 0;
-            if (status !== 200) {
-              finish({ ok: false, reason: `HTTP ${status}` });
-              try {
-                response?.destroy?.();
-              } catch {
-                // 忽略
-              }
-              return;
-            }
-            const chunks: string[] = [];
-            let length = 0;
-            response.on("data", (chunk: { length?: number; toString?: (enc?: string) => string }) => {
-              if (settled) return;
-              length += typeof chunk?.length === "number" ? chunk.length : 0;
-              if (length > 1024 * 1024) {
-                finish({ ok: false, reason: "响应体过大" });
-                try {
-                  response?.destroy?.();
-                } catch {
-                  // 忽略
+            readResponseText(
+              response,
+              timeoutMs,
+              (text) => {
+                if (settled) return;
+                if (status !== 200) {
+                  // 和风错误体（application/problem+json）含 error.title / detail，提取出来便于定位 Key/Host 问题
+                  let detail = "";
+                  try {
+                    const parsed = JSON.parse(text) as {
+                      error?: { title?: unknown; detail?: unknown };
+                      message?: unknown;
+                    };
+                    if (parsed && parsed.error) {
+                      detail = String(parsed.error.detail || parsed.error.title || "");
+                    } else if (parsed && parsed.message) {
+                      detail = String(parsed.message);
+                    }
+                  } catch {
+                    // 非 JSON 错误体不强行解析
+                  }
+                  finish({ ok: false, reason: detail ? `HTTP ${status}：${detail}` : `HTTP ${status}` });
+                  return;
                 }
-                return;
-              }
-              chunks.push(String(chunk?.toString?.("utf8") ?? ""));
-            });
-            response.on("end", () => {
-              if (settled) return;
-              try {
-                finish({ ok: true, value: JSON.parse(chunks.join("")) });
-              } catch {
-                finish({ ok: false, reason: "响应不是合法 JSON" });
-              }
-            });
-            response.on("error", () => finish({ ok: false, reason: "读取响应流失败" }));
-            response.on("aborted", () => finish({ ok: false, reason: "响应被中断" }));
-          } catch (error) {
-            finish({ ok: false, reason: `处理响应失败：${errorText(error)}` });
-          }
-        },
-      );
-      request.on("error", (error: unknown) => {
-        finish({ ok: false, reason: `网络错误：${errorText(error)}` });
-      });
-      request.end();
-    } catch (error) {
-      finish({ ok: false, reason: `请求发出失败：${errorText(error)}` });
-    }
-  });
-
-/** 可注入的文本 GET（官方预警详情页是 HTML，不是 JSON） */
-export type HttpText = (
-  url: string,
-  timeoutMs?: number,
-) => Promise<{ ok: true; value: string } | { ok: false; reason: string }>;
-
-/** 默认实现：Node 内置 https 取文本（只用于 NMC 预警详情页） */
-export const defaultHttpText: HttpText = (url, timeoutMs = REQUEST_TIMEOUT_MS) =>
-  new Promise((resolve) => {
-    let settled = false;
-    let request: HttpsRequestLike | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const finish = (result: { ok: true; value: string } | { ok: false; reason: string }): void => {
-      if (settled) return;
-      settled = true;
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      try {
-        request?.destroy?.();
-      } catch {
-        // 忽略
-      }
-      resolve(result);
-    };
-
-    try {
-      const https = require("node:https") as HttpsModuleLike;
-      timer = setTimeout(() => finish({ ok: false, reason: `请求超时（${timeoutMs}ms）` }), timeoutMs);
-      request = https.get(
-        url,
-        { headers: { accept: "text/html", "user-agent": "anno-weather/0.1" } },
-        (response) => {
-          try {
-            const status = typeof response?.statusCode === "number" ? response.statusCode : 0;
-            if (status !== 200) {
-              finish({ ok: false, reason: `HTTP ${status}` });
-              try {
-                response?.destroy?.();
-              } catch {
-                // 忽略
-              }
-              return;
-            }
-            const chunks: string[] = [];
-            let length = 0;
-            response.on("data", (chunk: { length?: number; toString?: (enc?: string) => string }) => {
-              if (settled) return;
-              length += typeof chunk?.length === "number" ? chunk.length : 0;
-              if (length > 1024 * 1024) {
-                finish({ ok: false, reason: "响应体过大" });
-                return;
-              }
-              chunks.push(String(chunk?.toString?.("utf8") ?? ""));
-            });
-            response.on("end", () => finish({ ok: true, value: chunks.join("") }));
-            response.on("error", () => finish({ ok: false, reason: "读取响应流失败" }));
-            response.on("aborted", () => finish({ ok: false, reason: "响应被中断" }));
+                try {
+                  finish({ ok: true, value: JSON.parse(text) });
+                } catch {
+                  finish({ ok: false, reason: "响应不是合法 JSON" });
+                }
+              },
+              (reason) => finish({ ok: false, reason }),
+            );
           } catch (error) {
             finish({ ok: false, reason: `处理响应失败：${errorText(error)}` });
           }

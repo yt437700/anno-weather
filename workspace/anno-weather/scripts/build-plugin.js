@@ -133,6 +133,13 @@ function verifyArtifactInner(artifactDir) {
   if (missing.length > 0) throw new Error("产物缺少编译结果：" + missing.join(", "));
   if (!fs.existsSync(path.join(artifactDir, "main.js"))) throw new Error("产物缺少入口 main.js（插件工程入口应为 src/main.ts）");
 
+  // 0) 密钥安全红线：产物目录绝不允许出现本地凭据模块（防止计费 Key 随编译产物外发泄露）
+  for (const forbiddenName of ["qweather.config.local.js", "qweather.config.local.ts"]) {
+    if (fs.existsSync(path.join(artifactDir, "weather", forbiddenName))) {
+      throw new Error("安全红线：产物目录中出现了本地凭据文件 " + forbiddenName + "（可能包含计费 Key，禁止分发）");
+    }
+  }
+
   const files = listFiles(artifactDir);
   const tsFiles = files.filter((file) => file.endsWith(".ts"));
   if (tsFiles.length > 0) throw new Error("产物目录出现了 TypeScript 文件（原程序不会执行 .ts）：" + tsFiles.join(", "));
@@ -225,6 +232,14 @@ function main() {
   if (compiled.status !== 0) {
     fs.rmSync(artifactDir, { recursive: true, force: true });
     fail("tsc 编译失败；已清空产物目录，不会使用旧产物验证");
+  }
+
+  // 3.5) 安全红线：tsc 会把 src 下所有 .ts 都编译进产物目录，包括本地凭据 qweather.config.local.ts！
+  //      维护者明确要求「别把计费 Key 写进插件里」。这里在产物校验前物理删除编译出的凭据文件，
+  //      并在 verifyArtifactInner 再做一次硬检查，确保发给任何人的编译产物都不含 Key 文件。
+  for (const localCredFile of ["qweather.config.local.js", "qweather.config.example.js"]) {
+    const abs = path.join(artifactDir, "weather", localCredFile);
+    if (fs.existsSync(abs)) fs.rmSync(abs, { force: true });
   }
 
   // 4) 产物完整性校验（依赖闭包 / 类型泄漏 / 内联静态资源）

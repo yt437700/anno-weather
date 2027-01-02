@@ -17,6 +17,7 @@ import {
   weatherCodeText,
   windDirectionText,
 } from "../weather/codes";
+import { alarmTimeText } from "../weather/alarm";
 import { DEFAULT_LOCATION } from "../weather/client";
 import { analyzeWeather, fmtNumber, fmtTemp, type WeatherAnalysis } from "../weather/analysis";
 import {
@@ -102,6 +103,10 @@ export interface SettingsView {
   updatedText: string;
   /** 当前数据状态：实时数据 / 缓存数据 / 加载中 / 暂不可用 */
   dataStateText: string;
+  /** 设置页「气象预警」行的当前状态说明 */
+  alarmStateText: string;
+  /** 设置页角落预警来源与官方归因原文（用户 2027-01-02 拍板：来源放设置页角落） */
+  attributionText: string;
 }
 
 /** 今日客观指标（全部是数值/时刻，不含任何行动建议） */
@@ -146,6 +151,8 @@ export interface MainCardView {
   /** 相对湿度（如「60%」；缺失为「—」） */
   humidityText: string;
   humiditySub: string;
+  /** 最早高概率时段提示（客观口径：首个降水概率 ≥50% 的小时，如「最早 18时 概率达 50%」） */
+  precipWindowText: string;
   /** 状态注记：缓存 / 数据不完整 / 加载中 / 暂不可用；正常实时数据时为空串 */
   note: string;
 }
@@ -176,6 +183,10 @@ export interface WeatherView {
   alertCountText: string;
   alertText: string;
   alertKind: AlertIconKind;
+  /** 首屏官方预警玻璃条（仅 status=ok 且确有官方预警时 show=true；和风天气数据） */
+  heroAlert: { show: boolean; levelColor: string; title: string; timeText: string };
+  /** 首屏/提醒卡可展开查看的预警正文（官方 description 原样；无官方预警为空串） */
+  alertDetailText: string;
   // 未来 6 小时
   hours: HourView[];
   // 更多详情（固定顺序：降水 / 温度 / 风力 / 空气质量）
@@ -521,6 +532,24 @@ function airViewOf(air: AirQuality | null): AirView {
   };
 }
 
+function alarmStateTextOf(state: WeatherState): string {
+  const alarms = state.alarms;
+  if (!alarms || alarms.status === "idle") return "尚未获取";
+  if (alarms.status === "ok") return alarms.items.length > 0 ? `${alarms.items.length} 条生效中` : "当前无生效预警";
+  if (alarms.items.length > 0) return `${alarms.items.length} 条（上次结果，本次未更新）`;
+  if (/不在预警镜像支持|预警镜像暂无/.test(alarms.error)) return "该城市暂无预警源（不影响其他天气数据）";
+  if (/未配置|API Host/.test(alarms.error)) return "未配置（不影响其他天气数据）";
+  return "本次未获取成功";
+}
+
+export function alarmAttributionTextOf(state: WeatherState): string {
+  const alarms = state.alarms;
+  const attrs = Array.isArray(alarms?.attributions) ? alarms!.attributions.filter((s) => typeof s === "string" && s.trim()) : [];
+  const everSucceeded = alarms?.status === "ok" || attrs.length > 0 || (alarms?.items.length ?? 0) > 0;
+  const head = everSucceeded ? "预警数据来源：和风天气" : "预警数据源：和风天气（尚未获取到数据）";
+  return attrs.length > 0 ? [head, ...attrs].join("\n") : head;
+}
+
 function settingsViewOf(
   settings: WeatherSettings,
   state: WeatherState,
@@ -548,6 +577,8 @@ function settingsViewOf(
     sourceText: SOURCE_TEXT,
     updatedText,
     dataStateText,
+    alarmStateText: alarmStateTextOf(state),
+    attributionText: alarmAttributionTextOf(state),
   };
 }
 
@@ -575,7 +606,7 @@ function alertCardOf(
   const items = alarms?.items ?? [];
   if (items.length > 0) {
     return {
-      countText: `${items.length} 条预警`,
+      countText: alarms?.status === "error" ? `${items.length} 条预警（非实时）` : `${items.length} 条预警`,
       text: items[0].title,
       kind: alertKindOfSignal(items[0].signal),
     };
@@ -651,9 +682,21 @@ function mainCardOf(
     note = `数据不完整${missing}`;
   }
 
+  const firstHighIndex = hours.findIndex((point) => {
+    const p = finiteOrNull(point.precipProbability);
+    return p !== null && p >= 50;
+  });
+  const precipWindowText =
+    firstHighIndex >= 0
+      ? `最早 ${hourLabel(hours[firstHighIndex], firstHighIndex)} 概率达 50%`
+      : probMax !== null
+        ? "未来 6 小时概率均低于 50%"
+        : "—";
+
   return {
     precipProbText: probMax === null ? "—" : `${Math.round(probMax)}%`,
     precipSumText: precipSum === null ? "预计降水量 —" : `预计降水量 ${precipSum.toFixed(1)} mm`,
+    precipWindowText,
     feelsText: fmtTemp(feels),
     feelsSub: `实际 ${fmtTemp(temperature)}`,
     windText: windLevel === null ? "—" : `${windLevel} 级`,
@@ -670,6 +713,7 @@ function emptyMainCard(unavailable: boolean): MainCardView {
   return {
     precipProbText: "—",
     precipSumText: "预计降水量 —",
+    precipWindowText: "—",
     feelsText: "—",
     feelsSub: "实际 —",
     windText: "—",
@@ -680,6 +724,52 @@ function emptyMainCard(unavailable: boolean): MainCardView {
     humiditySub: "相对湿度",
     note: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
   };
+}
+
+
+function levelColorKey(level: string, colorCode?: string): string {
+  const c = String(colorCode || "").toLowerCase();
+  if (c === "red" || c === "orange" || c === "yellow" || c === "blue") return c;
+  if (c === "amber") return "orange";
+  if (level === "红色") return "red";
+  if (level === "橙色") return "orange";
+  if (level === "黄色") return "yellow";
+  if (level === "蓝色") return "blue";
+  return "blue";
+}
+
+function heroAlertOf(state: WeatherState): WeatherView["heroAlert"] {
+  const alarms = state.alarms;
+  const items = alarms ? alarms.items : [];
+  if (items.length === 0) return { show: false, levelColor: "blue", title: "", timeText: "" };
+  const first = items[0];
+  return {
+    show: true,
+    levelColor: levelColorKey(first.level, first.colorCode),
+    title: first.title,
+    timeText: (first.time ? `${alarmTimeText(first.time)} 发布` : "") + (alarms?.status === "error" ? " · 非实时" : ""),
+  };
+}
+
+function alertDetailTextOf(state: WeatherState): string {
+  const alarms = state.alarms;
+  const items = alarms ? alarms.items : [];
+  if (items.length === 0) return "";
+  return items
+    .map((item, idx) => {
+      const body = item.body || item.title;
+      if (items.length === 1) return body;
+      const meta = [item.issuer, item.time].filter(Boolean).join(" " );
+      return `【${idx + 1}】${item.title}` + (meta ? `（${meta}）` : "") + "\n" + body;
+    })
+    .join("\n\n");
+}
+
+/** 下方「降水预报」统一未来 6 小时口径（不再与首屏全天口径打架） */
+function detailRain6hOf(card: MainCardView): string {
+  if (card.precipProbText === "—") return "未来 6 小时降水数据暂缺";
+  const sum = card.precipSumText.replace(/^预计降水量\s*/, "");
+  return `6 小时最高 ${card.precipProbText}，累计 ${sum}`;
 }
 
 /** 主入口：把天气状态 + 设置转成界面文本 */
@@ -710,6 +800,8 @@ export function buildWeatherView(
       alertCountText: "—",
       alertText: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
       alertKind: "info",
+      heroAlert: { show: false, levelColor: "blue", title: "", timeText: "" },
+      alertDetailText: "",
       hours: placeholderHours(),
       detailRain: "—",
       detailTemp: "—",
@@ -727,6 +819,7 @@ export function buildWeatherView(
 
   const fromCache = state.source === "cache";
   const alertCard = alertCardOf(state, analysis);
+  const mainCard = mainCardOf(state, snapshot, analysis);
 
   return {
     revision: state.revision,
@@ -738,13 +831,15 @@ export function buildWeatherView(
     widgetHints: settings.widgetReminders ? widgetHintsForSnapshot(snapshot) : [],
     widgetBadge: fromCache ? "缓存" : "",
     headline: headlineOf(snapshot),
-    mainCard: mainCardOf(state, snapshot, analysis),
+    mainCard,
     scene: resolveSceneState(snapshot),
     alertCountText: alertCard.countText,
     alertText: alertCard.text,
     alertKind: alertCard.kind,
+    heroAlert: heroAlertOf(state),
+    alertDetailText: alertDetailTextOf(state),
     hours: hoursFromSnapshot(state),
-    detailRain: analysis.rainText,
+    detailRain: detailRain6hOf(mainCard),
     detailTemp: analysis.tempRangeText,
     detailWind: analysis.windText,
     detailAir: analysis.airText,

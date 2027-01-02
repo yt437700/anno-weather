@@ -6,3 +6,6 @@ src/ui/campus-sunny.generated.ts
 # 旧流程遗留的工程内产物目录（产物已移到 ../../workspace/plugins/anno-weather/；保留忽略防误提交）
 dist/
 .devkit/
+
+# 和风天气本地密钥（绝不提交 GitHub；模板见 qweather.config.example.ts）
+qweather.local.json

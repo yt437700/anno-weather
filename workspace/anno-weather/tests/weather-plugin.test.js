@@ -7,6 +7,13 @@
  */
 
 "use strict";
+// 测试隔离铁律：绝不在单元测试中读取宿主机真实的风 API Key，防止误发真实计费请求。
+delete process.env.QWEATHER_API_KEY;
+delete process.env.QW_API_KEY;
+delete process.env.QWEATHER_API_HOST;
+delete process.env.QW_API_HOST;
+delete process.env.QWEATHER_LOCAL_CONFIG;
+
 
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -72,7 +79,9 @@ function okHttp() {
   return (url) =>
     url.includes("air-quality")
       ? { status: 200, body: AIR_BODY }
-      : { status: 200, body: forecastBody() };
+      : url.includes("Weather_warning")
+        ? { status: 200, body: JSON.stringify({ metadata: { zeroResult: true, attributions: [] }, alerts: [] }) }
+        : { status: 200, body: forecastBody() };
 }
 
 function widgetsOf(env) {
@@ -227,7 +236,7 @@ test("点击浮窗打开宿主 Modal，内容使用负责人 HTML，重复点击
     assert.ok(modal.container.stub(".awc-hero__temp").innerHTML.includes("15"));
     assert.ok(modal.container.stub(".awc-hero__temp").innerHTML.includes("deg"));
     assert.equal(modal.container.stub(".awc-hero__pill").textContent, "多云");
-    assert.equal(modal.container.stubs(".detail-tile__sub")[0].textContent, "04:00 后有雨，预计 1.3 mm");
+    assert.equal(modal.container.stubs(".detail-tile__sub")[0].textContent, "6 小时最高 70%，累计 1.3 mm");
     assert.equal(modal.container.stubs(".detail-tile__sub")[2].textContent, "东北风 4级，阵风 6级");
     assert.equal(modal.container.stubs(".hour__label")[0].textContent, "现在");
     assert.equal(modal.container.stubs(".hour__temp")[0].textContent, "15°");
@@ -743,7 +752,7 @@ test("Modal 分页：导航文案「空气」、切换只切 class（仅换滚�
     // 初始：今日页激活，四个分页隐藏
     assert.equal(await tabs[0].hasClass("tab--active"), true);
     assert.equal(modal.titles[modal.titles.length - 1], "天气 · 今日");
-    assert.equal(await container.stub(".hero").hasClass("awu-hidden"), false);
+    assert.equal(await container.stub(".awc-today").hasClass("awu-hidden"), false);
     assert.equal(await container.stub('[data-page="future"]').hasClass("awu-page--visible"), false);
 
     // 分页内容已按真实数据渲染（今日页句柄之外的分页用 innerHTML）
@@ -772,7 +781,7 @@ test("Modal 分页：导航文案「空气」、切换只切 class（仅换滚�
     );
     assert.equal(await tabs[1].hasClass("tab--active"), true);
     assert.equal(await tabs[0].hasClass("tab--active"), false);
-    assert.equal(await container.stub(".hero").hasClass("awu-hidden"), true);
+    assert.equal(await container.stub(".awc-today").hasClass("awu-hidden"), true);
     assert.equal(await container.stub(".details").hasClass("awu-hidden"), true);
     assert.equal(modal.titles[modal.titles.length - 1], "天气 · 未来");
 
@@ -799,7 +808,7 @@ test("Modal 分页：导航文案「空气」、切换只切 class（仅换滚�
     // 切回今日：今日页四个 section 恢复显示，分页隐藏
     tabs[0].listenerEvents[0].callback({ type: "click" });
     await waitFor(
-      async () => (await container.stub(".hero").hasClass("awu-hidden")) === false,
+      async () => (await container.stub(".awc-today").hasClass("awu-hidden")) === false,
       2000,
       "切回今日页",
     );
@@ -948,6 +957,47 @@ test("初始化时读取已保存设置：刷新间隔 30 分钟 + 浮窗提醒�
   }
 });
 
+test("交互回归：查看完整预报跳未来页、提醒卡展开正文、设置页角落来源展示", async () => {
+  const env = createFakeAnno();
+  const restore = mockHttps(okHttp());
+  const plugin = loadPlugin();
+  try {
+    await plugin.initialize(env.anno);
+    env.makeReady();
+    await waitFor(() => widgetsOf(env).length === 1, 2000, "浮窗挂载");
+    await waitFor(() => currentWidget(env).innerHTML.includes("15°"), 2000, "数据就绪");
+    currentWidget(env).listenerEvents[0].callback({ type: "click" });
+    await waitFor(() => env.modals.created.length === 1 && env.modals.created[0].visible, 2000, "Modal 打开");
+    const modal = env.modals.created[0];
+    const container = modal.container;
+
+    // 1) 查看完整预报 -> 跳未来页
+    const link = container.stub(".hourly__link");
+    assert.equal(link.listenerEvents.length, 1, "查看完整预报已绑定 click");
+    link.listenerEvents[0].callback({ type: "click" });
+    await waitFor(async () => (await container.stub('[data-page="future"]').hasClass("awu-page--visible")) === true, 2000, "切到未来页");
+    assert.equal(modal.titles[modal.titles.length - 1], "天气 · 未来");
+
+    // 2) 切回今日并触发提醒卡点击（未配 Key 时无官方正文，data-expandable=0，不应展开）
+    container.stubs(".tab")[0].listenerEvents[0].callback({ type: "click" });
+    await waitFor(async () => (await container.stub(".alert").hasClass("awu-hidden")) === false, 2000, "回今日页");
+    const alertEl = container.stub(".alert");
+    assert.equal(await alertEl.getAttribute("data-expandable"), "0");
+    alertEl.listenerEvents[0].callback({ type: "click" });
+    await flutter(30);
+    assert.equal(await alertEl.hasClass("alert--expanded"), false, "无官方正文时不展开");
+    assert.equal(container.stub(".awc-alert-src").textContent, "本地提示");
+
+    // 3) 设置页角落来源标注已写入
+    container.stubs(".tab")[4].listenerEvents[0].callback({ type: "click" });
+    await waitFor(async () => (await container.stub('[data-page="setting"]').hasClass("awu-page--visible")) === true, 2000, "切到设置页");
+    assert.ok(container.stub(".awu-setting__attribution").textContent.includes("和风天气"));
+    assert.equal(container.stub(".awu-setting__alarm").textContent, "当前无生效预警");
+  } finally {
+    await plugin.destroy();
+    restore();
+  }
+});
 // ---------------------------------------------------------------------------
 // 执行
 // ---------------------------------------------------------------------------

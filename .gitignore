@@ -26,6 +26,7 @@ data/*
 
 # 文档截图
 docs/screenshots/
+docs/preview-glass/
 
 # 运行程序
 runtime/anno/

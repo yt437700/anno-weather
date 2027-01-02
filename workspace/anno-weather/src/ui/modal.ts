@@ -99,12 +99,13 @@ export const MODAL_SCROLL_CSS: string = `
 .anno-weather-ui {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   height: 100%;
   min-height: 0;
 }
 .anno-weather-ui .weather-ui {
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  height: auto;
   max-height: 100%;
   min-height: 0;
 }
@@ -119,7 +120,7 @@ export const MODAL_SCROLL_CSS: string = `
 .anno-weather-ui .awu-scroll {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
   overflow-x: hidden;
@@ -136,15 +137,9 @@ export const MODAL_SCROLL_CSS: string = `
   width: 749px;
   min-height: 0;
 }
-.anno-weather-ui .awu-scroll::-webkit-scrollbar { width: 8px; }
-.anno-weather-ui .awu-scroll::-webkit-scrollbar-track { background: transparent; }
-.anno-weather-ui .awu-scroll::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: rgba(70, 88, 124, 0.28);
-}
-.anno-weather-ui .awu-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(70, 88, 124, 0.42);
-}
+/* 隐藏可视滚动条：避免 8px 滚动条压住右侧卡片圆角、避免横向微溢出；滚轮/触控板/触摸原生滚动不受影响 */
+.anno-weather-ui .awu-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+.anno-weather-ui .awu-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
 `;
 
 const HOUR_COUNT = 6;
@@ -168,7 +163,7 @@ interface ModalRefs {
   activePage: number;
   /** 当前设置（设置页按钮改动后与 main 保持一致） */
   currentSettings: WeatherSettings | null;
-  /** 校园情景根节点（data-wx / data-night / data-sun 切换天气、昼夜与太阳位置） */
+  /** 天气情景背景根节点（data-wx / data-night / data-sun 切换天气、昼夜与太阳位置） */
   scene: AnnoElement | null;
   /** 情景里的太阳（位置由 view.scene.sun 的百分比坐标写入 left / top） */
   sunEl: AnnoElement | null;
@@ -190,6 +185,18 @@ interface ModalRefs {
   mainAirSub: AnnoElement | null;
   mainHumidity: AnnoElement | null;
   mainNote: AnnoElement | null;
+  cityEl: AnnoElement | null;
+  mainWindow: AnnoElement | null;
+  pbarPcts: AnnoElement[];
+  pbarFills: AnnoElement[];
+  pbarHours: AnnoElement[];
+  warnbarEl: AnnoElement | null;
+  warnBadgeEl: AnnoElement | null;
+  warnTitleEl: AnnoElement | null;
+  warnMetaEl: AnnoElement | null;
+  alertSection: AnnoElement | null;
+  alertDetailEl: AnnoElement | null;
+  alertSrcEl: AnnoElement | null;
   alertCount: AnnoElement | null;
   alertText: AnnoElement | null;
   alertUse: AnnoElement | null;
@@ -218,6 +225,8 @@ interface ModalRefs {
   settingLocation: AnnoElement | null;
   settingUpdated: AnnoElement | null;
   settingState: AnnoElement | null;
+  settingAlarm: AnnoElement | null;
+  settingAttribution: AnnoElement | null;
   settingButtons: Array<{ spec: SettingButtonSpec; el: AnnoElement }>;
   /** 本内容上的 DOM 事件订阅（重建/销毁前先取消） */
   listeners: Array<() => Promise<void>>;
@@ -320,9 +329,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
   ): Promise<ModalRefs> {
     const todaySections: AnnoElement[] = [];
     for (const selector of [
-      ".awc-scene",
-      ".hero",
-      ".awc-dock",
+      ".awc-today",
       ".alert",
       ".hourly",
       ".details",
@@ -358,6 +365,18 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       mainAirSub: await container.querySelector(".awc-main__s--air"),
       mainHumidity: await container.querySelector(".awc-main__v--humidity"),
       mainNote: await container.querySelector(".awc-main__note--state"),
+      cityEl: await container.querySelector(".awc-hero__city"),
+      mainWindow: await container.querySelector(".awc-main__window--precip"),
+      pbarPcts: await container.querySelectorAll(".awc-pbar__pct"),
+      pbarFills: await container.querySelectorAll(".awc-pbar__fill"),
+      pbarHours: await container.querySelectorAll(".awc-pbar__h"),
+      warnbarEl: await container.querySelector(".awc-warnbar"),
+      warnBadgeEl: await container.querySelector(".awc-warnbar__badge"),
+      warnTitleEl: await container.querySelector(".awc-warnbar__title"),
+      warnMetaEl: await container.querySelector(".awc-warnbar__meta"),
+      alertSection: await container.querySelector(".alert"),
+      alertDetailEl: await container.querySelector(".awc-alert-detail"),
+      alertSrcEl: await container.querySelector(".awc-alert-src"),
       alertCount: await container.querySelector(".alert__count"),
       alertText: await container.querySelector(".alert__text"),
       alertUse: await container.querySelector(".alert__rain use"),
@@ -384,6 +403,8 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       settingLocation: await container.querySelector(".awu-setting__location"),
       settingUpdated: await container.querySelector(".awu-setting__updated"),
       settingState: await container.querySelector(".awu-setting__state"),
+      settingAlarm: await container.querySelector(".awu-setting__alarm"),
+      settingAttribution: await container.querySelector(".awu-setting__attribution"),
       settingButtons: [],
       listeners: [],
     };
@@ -441,6 +462,7 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     }
     if (r.mainEl) {
       await r.mainEl.setAttribute("aria-label", `天气界面（${PAGE_NAMES[pageIndex]}）`);
+      await r.mainEl.setAttribute("data-tab", String(pageIndex));
     }
     if (changed) await resetScroll(r);
     const m = modal;
@@ -498,6 +520,33 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
       const off = await el.addEventListener("click", () => {
         void handleSettingClick(r, spec).catch((error) => {
           anno.logger.warn("weather 应用设置失败", errorText(error));
+        });
+      });
+      r.listeners.push(off);
+    }
+    // 「查看完整预报」原先是假按钮：现在真正跳到「未来」标签页
+    const hourlyLink = await container.querySelector(".hourly__link");
+    if (hourlyLink) {
+      const off = await hourlyLink.addEventListener("click", () => {
+        void selectPage(r, 1, true).catch((error) => {
+          anno.logger.warn("weather 跳转未来页失败", errorText(error));
+        });
+      });
+      r.listeners.push(off);
+    }
+    // 提醒卡在存在官方预警正文时支持点击展开 / 收起（原样展示和风 description）
+    if (r.alertSection) {
+      const alertEl = r.alertSection;
+      const off = await alertEl.addEventListener("click", () => {
+        void (async () => {
+          if ((await alertEl.getAttribute("data-expandable")) !== "1") return;
+          if (await alertEl.hasClass("alert--expanded")) {
+            await alertEl.removeClass("alert--expanded");
+          } else {
+            await alertEl.addClass("alert--expanded");
+          }
+        })().catch((error) => {
+          anno.logger.warn("weather 展开预警正文失败", errorText(error));
         });
       });
       r.listeners.push(off);
@@ -634,10 +683,12 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     if (r.settingLocation) await r.settingLocation.setTextContent(s.locationText);
     if (r.settingUpdated) await r.settingUpdated.setTextContent(s.updatedText);
     if (r.settingState) await r.settingState.setTextContent(s.dataStateText);
+    if (r.settingAlarm) await r.settingAlarm.setTextContent(s.alarmStateText);
+    if (r.settingAttribution) await r.settingAttribution.setTextContent(s.attributionText);
   }
 
   async function applyData(r: ModalRefs, view: WeatherView): Promise<void> {
-    // ---- 首屏大字报（叠在校园情景左上：天气现象胶囊 / 实时气温 / 最高最低）----
+    // ---- 首屏大字报（在 .awc-today 内随滚动区移动：天气现象胶囊 / 实时气温 / 最高最低）----
     if (r.headlineTemp) {
       if (view.headline.tempText === "—") {
         await r.headlineTemp.setTextContent("—");
@@ -667,7 +718,44 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     if (r.mainAirSub) await r.mainAirSub.setTextContent(view.mainCard.airSub);
     if (r.mainHumidity) await r.mainHumidity.setTextContent(view.mainCard.humidityText);
     if (r.mainNote) await r.mainNote.setTextContent(view.mainCard.note);
-    // ---- 校园情景：只按天气档位与昼夜切换（不重建 DOM） ----
+    if (r.cityEl) await r.cityEl.setTextContent(view.settings.locationText);
+    if (r.mainWindow) await r.mainWindow.setTextContent(view.mainCard.precipWindowText);
+
+    // 未来 6 小时逐小时降水概率柱（柱高 + 百分比 + 小时标签）
+    for (let i = 0; i < HOUR_COUNT; i += 1) {
+      const hour = view.hours[i];
+      const prob = hour && hour.precipProbability !== null ? Math.round(hour.precipProbability) : null;
+      if (r.pbarPcts[i]) await r.pbarPcts[i].setTextContent(prob === null ? "" : `${prob}%`);
+      if (r.pbarFills[i]) {
+        await r.pbarFills[i].setStyle("height", prob === null ? "0%" : `${Math.max(prob, 4)}%`);
+      }
+      if (r.pbarHours[i]) await r.pbarHours[i].setTextContent(hour ? hour.label : "—");
+    }
+
+    // 首屏官方预警玻璃条（和风天气数据，带来源标注）
+    const badgeByLevel: Record<string, string> = {
+      red: "红色预警",
+      orange: "橙色预警",
+      yellow: "黄色预警",
+      blue: "蓝色预警",
+    };
+    if (r.warnbarEl) await r.warnbarEl.setAttribute("data-show", view.heroAlert.show ? "1" : "0");
+    if (r.warnbarEl) await r.warnbarEl.setAttribute("data-level", view.heroAlert.levelColor);
+    if (r.warnBadgeEl) {
+      await r.warnBadgeEl.setTextContent(badgeByLevel[view.heroAlert.levelColor] || "官方预警");
+    }
+    if (r.warnTitleEl) await r.warnTitleEl.setTextContent(view.heroAlert.title);
+    if (r.warnMetaEl) await r.warnMetaEl.setTextContent(view.heroAlert.timeText);
+
+    // ---- 天气情景（铺满首屏的背景层，只按天气档位与昼夜切换，不重建 DOM） ----
+    const tone =
+      view.scene.night || view.scene.weather === "rain" || view.scene.weather === "heavy-rain" || view.scene.weather === "thunder"
+        ? "dark"
+        : "light";
+    if (r.mainEl) {
+      await r.mainEl.setAttribute("data-night", view.scene.night ? "1" : "0");
+      await r.mainEl.setAttribute("data-tone", tone);
+    }
     if (r.scene) {
       await r.scene.setAttribute("data-wx", view.scene.weather);
       await r.scene.setAttribute("data-night", view.scene.night ? "1" : "0");
@@ -695,6 +783,17 @@ export function createWeatherModal(deps: WeatherModalDeps): WeatherModalHandle {
     if (r.alertCount) await r.alertCount.setTextContent(view.alertCountText);
     if (r.alertText) await r.alertText.setTextContent(view.alertText);
     if (r.alertUse) await r.alertUse.setAttribute("href", alertSymbol(view.alertKind).href);
+    if (r.alertDetailEl) await r.alertDetailEl.setTextContent(view.alertDetailText);
+    if (r.alertSection) {
+      await r.alertSection.setAttribute("data-expandable", view.alertDetailText ? "1" : "0");
+      if (!view.alertDetailText && (await r.alertSection.hasClass("alert--expanded"))) {
+        await r.alertSection.removeClass("alert--expanded");
+      }
+    }
+    if (r.alertSrcEl) {
+      // 用户 2027-01-01 拍板：界面去掉「和风天气」字样（官方预警正文时不显示来源标签）
+      await r.alertSrcEl.setTextContent(view.alertDetailText ? "" : "本地提示");
+    }
 
     // ---- 未来 6 小时 ----
     for (let i = 0; i < HOUR_COUNT; i += 1) {
