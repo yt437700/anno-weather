@@ -614,7 +614,8 @@ function alertKindOfSignal(signal: string): AlertIconKind {
  */
 function alertCardOf(
   state: WeatherState,
-  analysis: WeatherAnalysis,
+  analysis: WeatherAnalysis | null,
+  fallbackText: string,
 ): { countText: string; text: string; kind: AlertIconKind } {
   const alarms = state.alarms;
   const items = alarms?.items ?? [];
@@ -625,16 +626,18 @@ function alertCardOf(
       kind: alertKindOfSignal(items[0].signal),
     };
   }
+  const text = analysis?.alertText ?? fallbackText;
+  const kind = analysis?.alertKind ?? "info";
   if (alarms && alarms.status === "error") {
-    return { countText: "官方预警未获取", text: analysis.alertText, kind: analysis.alertKind };
+    return { countText: "官方预警未获取", text, kind };
   }
   if (alarms && alarms.status === "ok") {
-    return { countText: "无官方预警", text: analysis.alertText, kind: analysis.alertKind };
+    return { countText: "无官方预警", text, kind };
   }
   return {
-    countText: `${analysis.alertCount} 项`,
-    text: analysis.alertText,
-    kind: analysis.alertKind,
+    countText: analysis ? `${analysis.alertCount} 项` : "—",
+    text,
+    kind,
   };
 }
 
@@ -751,7 +754,7 @@ function levelColorKey(level: string, colorCode?: string): string {
   if (level === "橙色") return "orange";
   if (level === "黄色") return "yellow";
   if (level === "蓝色") return "blue";
-  return "blue";
+  return "unknown";
 }
 
 function heroAlertOf(state: WeatherState): WeatherView["heroAlert"] {
@@ -763,7 +766,7 @@ function heroAlertOf(state: WeatherState): WeatherView["heroAlert"] {
     show: true,
     levelColor: levelColorKey(first.level, first.colorCode),
     title: first.title,
-    timeText: (first.time ? `${alarmTimeText(first.time)} 发布` : "") + (alarms?.status === "error" ? " · 非实时" : ""),
+    timeText: [first.time ? `${alarmTimeText(first.time)} 发布` : "", alarms?.status === "error" ? "非实时" : ""].filter(Boolean).join(" · "),
   };
 }
 
@@ -800,6 +803,8 @@ export function buildWeatherView(
   const emptyText =
     state.phase === "error" ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…";
 
+  // 官方预警独立于天气快照，主源离线时仍须完整展示。
+  const alertCard = alertCardOf(state, analysis, emptyText);
   if (!snapshot || !analysis) {
     const unavailable = state.phase === "error";
     return {
@@ -813,11 +818,11 @@ export function buildWeatherView(
       headline: emptyHeadline(unavailable),
       mainCard: emptyMainCard(unavailable),
       scene: resolveSceneState(null),
-      alertCountText: "—",
-      alertText: unavailable ? "天气数据暂不可用，请稍后重试。" : "正在获取天气数据…",
-      alertKind: "info",
-      heroAlert: { show: false, levelColor: "blue", title: "", timeText: "" },
-      alertDetailText: "",
+      alertCountText: alertCard.countText,
+      alertText: alertCard.text,
+      alertKind: alertCard.kind,
+      heroAlert: heroAlertOf(state),
+      alertDetailText: alertDetailTextOf(state),
       hours: placeholderHours(),
       detailRain: "—",
       detailTemp: "—",
@@ -834,7 +839,6 @@ export function buildWeatherView(
   }
 
   const fromCache = state.source === "cache";
-  const alertCard = alertCardOf(state, analysis);
   const mainCard = mainCardOf(state, snapshot, analysis);
 
   return {

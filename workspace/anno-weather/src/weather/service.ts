@@ -76,14 +76,20 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-/** 粗略校验缓存快照：只接受带 location/fetchedAt 与数组字段的对象 */
+/** 旧缓存允许缺少后增字段，但不能让损坏的时间序列进入视图。 */
 function isSnapshotLike(value: unknown): value is WeatherSnapshot {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   if (!record.location || typeof record.location !== "object") return false;
-  if (typeof record.fetchedAt !== "string") return false;
-  if (!Array.isArray(record.hourly) || !Array.isArray(record.daily)) return false;
-  if (!Array.isArray(record.missing)) return false;
+  if (typeof record.fetchedAt !== "string" || !Number.isFinite(Date.parse(record.fetchedAt))) return false;
+  if (typeof record.observedAt !== "string" || typeof record.text !== "string" || typeof record.icon !== "string") return false;
+  if (!Array.isArray(record.hourly) || !record.hourly.every(p => typeof p?.time === "string" && typeof p.icon === "string")) return false;
+  if (!Array.isArray(record.daily) || !record.daily.every(d => typeof d?.date === "string" && typeof d.icon === "string")) return false;
+  if (!Array.isArray(record.missing) || !record.missing.every(key => typeof key === "string")) return false;
+  if (record.air != null) {
+    const air = record.air as Record<string, unknown>;
+    if (typeof air.category !== "string" || !Number.isFinite(air.aqi)) return false;
+  }
   return true;
 }
 
@@ -172,6 +178,9 @@ export function createWeatherService(deps: WeatherServiceDeps): WeatherService {
     try {
       const raw = await storage.get<unknown>(STORAGE_KEY_SNAPSHOT);
       if (!isSnapshotLike(raw)) return null;
+      const old = raw.location;
+      if (old.latitude !== location.latitude || old.longitude !== location.longitude ||
+          old.city !== location.city || old.timezone !== location.timezone) return null;
       return raw;
     } catch (error) {
       logger.warn("weather 读取缓存失败", errorText(error));

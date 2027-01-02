@@ -1444,6 +1444,85 @@ function qwAlert(overrides) {
 
 const QW_NOW = Date.parse("2026-12-30T12:00:00+08:00");
 
+test("空气质量请求抛错时保留主预报，预警异常不回传请求头", async () => {
+  const result = await fetchWeather(DEFAULT_LOCATION, {
+    http: async url => {
+      if (url.includes("air-quality")) throw new Error("offline");
+      return { ok: true, value: forecastPayload() };
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.snapshot.air, null);
+  assert.ok(result.snapshot.missing.includes("空气质量"));
+  const credentials = { apiHost: "https://example.qweatherapi.com", apiKey: "DUMMY_TEST_ONLY" };
+  for (const httpJson of [
+    async () => { throw new Error(credentials.apiKey); },
+    async () => ({ ok: false, reason: "HTTP 401：" + credentials.apiKey }),
+  ]) {
+    const res = await alarm.fetchAlarmsFromQWeather({ credentials, httpJson });
+    assert.equal(res.ok, false);
+    assert.equal(res.reason.includes(credentials.apiKey), false);
+  }
+});
+
+test("无天气快照仍显示官方预警原文，未知等级不冒充蓝色预警", () => {
+  const item = qwAlert({ color: null, headline: "气象台发布预警", description: "原文不含级别" });
+  const { items } = alarm.parseQWeatherAlerts({ alerts: [item] }, QW_NOW);
+  for (const status of ["ok", "error"]) {
+    const view = buildWeatherView(readyStateOf(null, {
+      phase: "error", source: "none", alarms: { status, items, error: "", fetchedAt: QW_NOW },
+    }));
+    assert.equal(view.heroAlert.show, true);
+    assert.equal(view.heroAlert.levelColor, "unknown");
+    assert.equal(view.alertText, item.headline);
+    assert.equal(view.alertDetailText, item.description);
+    assert.equal(view.heroAlert.timeText.includes("非实时"), status === "error");
+    assert.equal(view.settings.dataStateText, "暂不可用");
+  }
+});
+
+test("预警响应中损坏的条目既不生成虚假预警，也不视为无预警", () => {
+  for (const entry of [null, [], {}, "bad", { headline: {} }]) {
+    assert.throws(() => alarm.parseQWeatherAlerts({ alerts: [entry] }, QW_NOW), /预警条目/);
+  }
+});
+
+test("缺少当前小时不能把旧小时或未来时段标成现在", () => {
+  for (const time of ["2026-12-26T23:10", "2026-12-27T09:00", ""]) {
+    const payload = forecastPayload();
+    payload.current.time = time;
+    const snapshot = snapshotOf(payload);
+    assert.deepEqual(snapshot.hourly, []);
+    assert.ok(snapshot.missing.includes("逐小时预报"));
+    assert.equal(buildWeatherView(readyStateOf(snapshot)).mainCard.precipProbText, "—");
+  }
+});
+
+test("服务层拒绝地点不符、时间无效及结构损坏的缓存，仍能正常开始获取数据", async () => {
+  const { createWeatherService } = artifactModule("weather/service.js");
+  for (const invalid of [
+    { location: { ...DEFAULT_LOCATION, city: "其他地点" } },
+    { fetchedAt: "not-a-date" }, { hourly: [null] }, { daily: [{}] }, { air: {} },
+  ]) {
+    const cached = { ...snapshotOf(forecastPayload()), ...invalid };
+    const svc = createWeatherService({
+      storage: { get: async () => cached, set: async () => {} },
+      logger: { info() {}, warn() {} }, autoRefreshMs: 0, retryDelaysMs: [],
+      http: async () => ({ ok: false, reason: "offline" }),
+    });
+    const states = [];
+    svc.subscribe(s => states.push(s));
+    try {
+      svc.start();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(svc.getState().phase, "error");
+      assert.ok(states.every(s => s.snapshot === null && s.source === "none"));
+    } finally {
+      svc.stop();
+    }
+  }
+});
+
 test("和风预警：颜色代码映射级别，color 缺失时回退标题文字", () => {
   assert.equal(alarm.colorCodeToLevel("red"), "红色");
   assert.equal(alarm.colorCodeToLevel("amber"), "橙色");
@@ -1796,7 +1875,7 @@ test("网络层 gzip 解压：和风网关强制返回 gzip 时 defaultHttpJson 
   const { defaultHttpJson } = artifactModule("weather/client.js");
   const originalGet = https.get;
   const payload = { metadata: { zeroResult: true, attributions: [] }, alerts: [] };
-  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
+  let gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
   https.get = (url, _opts, cb) => {
     const req = new EventEmitter();
     req.destroy = () => {};
@@ -1819,6 +1898,10 @@ test("网络层 gzip 解压：和风网关强制返回 gzip 时 defaultHttpJson 
     const r = await defaultHttpJson("https://example.invalid/weatheralert/v1/current/20.03/110.37", 3000);
     assert.equal(r.ok, true, r.ok ? "" : "请求应成功：" + r.reason);
     assert.deepEqual(r.value, payload);
+    gz = zlib.gzipSync(Buffer.alloc(4 * 1024 * 1024 + 1, 32));
+    const oversized = await defaultHttpJson("https://example.invalid/oversized", 3000);
+    assert.equal(oversized.ok, false);
+    assert.match(oversized.reason, /响应解压失败/);
   } finally {
     https.get = originalGet;
   }

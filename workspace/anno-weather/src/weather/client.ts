@@ -102,7 +102,7 @@ export function buildForecastUrl(location: WeatherLocation): string {
   return `${FORECAST_BASE}/v1/forecast?${query}`;
 }
 
-/** 空气质量请求（PM2.5 / PM10 用于计算 AQI；O₃ / NO₂ / SO₂ / CO 只做展示） */
+/** 空气质量请求（六项污染物均参与 AQI 计算） */
 export function buildAirQualityUrl(location: WeatherLocation): string {
   const query = [
     `latitude=${encodeURIComponent(location.latitude)}`,
@@ -129,17 +129,10 @@ function parseHourly(
   const precips = asArray(hourlyBlock.precipitation);
 
   // 从「当前观测小时」开始取（observedAt 形如 2026-12-27T02:30）
-  const currentKey = observedAt.length >= 13 ? observedAt.slice(0, 13) + ":00" : "";
-  let start = 0;
-  if (currentKey) {
-    const exact = times.indexOf(currentKey);
-    if (exact >= 0) {
-      start = exact;
-    } else {
-      const after = times.findIndex((t) => t >= currentKey);
-      start = after >= 0 ? after : 0;
-    }
-  }
+  // 第一个点在所有视图都标为「现在」，缺当前小时不能拿过去或未来的时段替代。
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:/.test(observedAt)) return [];
+  const start = times.indexOf(observedAt.slice(0, 13) + ":00");
+  if (start < 0) return [];
 
   const points: HourlyPoint[] = [];
   for (let i = start; i < times.length && points.length < HOURLY_COUNT; i += 1) {
@@ -313,9 +306,11 @@ interface HttpsModuleLike {
 // 即使客户端声明 accept-encoding: identity 也不解压；不处理的话 JSON.parse 必失败）
 // ---------------------------------------------------------------------------
 
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+
 interface ZlibLike {
-  gunzipSync(buffer: unknown): { toString(enc: string): string };
-  inflateSync(buffer: unknown): { toString(enc: string): string };
+  gunzipSync(buffer: unknown, options: { maxOutputLength: number }): { toString(enc: string): string };
+  inflateSync(buffer: unknown, options: { maxOutputLength: number }): { toString(enc: string): string };
 }
 interface BufferCtorLike {
   isBuffer(value: unknown): boolean;
@@ -323,6 +318,7 @@ interface BufferCtorLike {
   concat(list: unknown[]): unknown;
 }
 interface DecodedBufLike {
+  length: number;
   toString(enc: string): string;
   readUInt8(offset: number): number;
 }
@@ -338,7 +334,7 @@ function readResponseText(
   onDone: (text: string) => void,
   onFail: (reason: string) => void,
 ): void {
-  let chunks: unknown[] = [];
+  const chunks: unknown[] = [];
   let byteLength = 0;
   let settled = false;
   const timer = setTimeout(() => {
@@ -356,7 +352,7 @@ function readResponseText(
     if (settled) return;
     const len = (chunk as { length?: number })?.length ?? 0;
     byteLength += len;
-    if (byteLength > 4 * 1024 * 1024) {
+    if (byteLength > MAX_RESPONSE_BYTES) {
       done(() => onFail("响应体过大"));
       try { response.destroy?.(); } catch { /* ignore */ }
       return;
@@ -377,13 +373,12 @@ function readResponseText(
         const headers = response.headers || {};
         const encRaw = headers["content-encoding"];
         const encoding = String(Array.isArray(encRaw) ? encRaw.join(",") : (encRaw || "")).toLowerCase();
-        const isGzipMagic = buf.toString("hex") !== "" && (() => {
-          try { return buf.readUInt8(0) === 0x1f && buf.readUInt8(1) === 0x8b; } catch { return false; }
-        })();
+        const isGzipMagic = buf.length >= 2 && buf.readUInt8(0) === 0x1f && buf.readUInt8(1) === 0x8b;
+        const limits = { maxOutputLength: MAX_RESPONSE_BYTES };
         if (encoding.includes("gzip") || isGzipMagic) {
-          onDone(zlib.gunzipSync(buf).toString("utf8"));
+          onDone(zlib.gunzipSync(buf, limits).toString("utf8"));
         } else if (encoding.includes("deflate")) {
-          onDone(zlib.inflateSync(buf).toString("utf8"));
+          onDone(zlib.inflateSync(buf, limits).toString("utf8"));
         } else {
           onDone(buf.toString("utf8"));
         }
@@ -515,9 +510,16 @@ export async function fetchWeather(
   const nowMs = options.now ? options.now() : Date.now();
   const fetchedAt = new Date(nowMs).toISOString();
 
+  const request = async (url: string): Promise<JsonResult> => {
+    try {
+      return await http(url, timeoutMs);
+    } catch {
+      return { ok: false, reason: "网络请求异常" };
+    }
+  };
   const [forecastRes, airRes] = await Promise.all([
-    http(buildForecastUrl(location), timeoutMs),
-    http(buildAirQualityUrl(location), timeoutMs),
+    request(buildForecastUrl(location)),
+    request(buildAirQualityUrl(location)),
   ]);
 
   if (!forecastRes.ok) {

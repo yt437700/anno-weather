@@ -281,6 +281,7 @@ export const FIRST_SCREEN_CSS: string = `
   flex: none; padding: 5px 10px; border-radius: 9px;
   color: #fff; font-size: 14px; font-weight: 700; background: #1858bf;
 }
+.anno-weather-ui .awc-warnbar[data-level="unknown"] .awc-warnbar__badge { background: #49566a; color: white; }
 .anno-weather-ui .awc-warnbar[data-level="red"] .awc-warnbar__badge { background: #bb1b2c; }
 .anno-weather-ui .awc-warnbar[data-level="orange"] .awc-warnbar__badge { background: #ff922e; color: #442000; }
 .anno-weather-ui .awc-warnbar[data-level="yellow"] .awc-warnbar__badge { background: #ffda56; color: #422e00; }

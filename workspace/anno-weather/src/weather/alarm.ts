@@ -302,8 +302,8 @@ export function parseQWeatherAlerts(
 
   const entries: Array<{ item: AlarmItem; issuedMs: number; order: number }> = [];
   for (let i = 0; i < rawList.length; i += 1) {
-    const raw = rawList[i] || {};
-    if (typeof raw !== "object") continue;
+    const raw = rawList[i];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("预警条目格式异常");
     const msgType = raw.messageType || {};
     if (String(msgType.code || "").toLowerCase() === "cancel") continue;
     const id = String(raw.id ?? `qw-${i}`);
@@ -312,9 +312,10 @@ export function parseQWeatherAlerts(
     if (Number.isFinite(expireMs) && expireMs <= nowMs) continue;
 
     const issuer = String(raw.senderName ?? "").trim();
-    const headline = String(raw.headline ?? "").trim();
-    const body = String(raw.description ?? "").trim();
-    const eventName = String(raw.eventType?.name ?? "").trim();
+    const headline = typeof raw.headline === "string" ? raw.headline.trim() : "";
+    const body = typeof raw.description === "string" ? raw.description.trim() : "";
+    const eventName = typeof raw.eventType?.name === "string" ? raw.eventType.name.trim() : "";
+    if (!headline && !body && !eventName) throw new Error("预警条目缺少有效内容");
     const colorCode = String(raw.color?.code ?? "").trim().toLowerCase();
     const level = colorCodeToLevel(colorCode) || levelFromText(`${headline} ${body}`);
     const title = headline || `${issuer}${eventName}${level}预警信号`;
@@ -403,8 +404,9 @@ export async function fetchAlarmsFromQWeather(deps: AlarmDeps = {}): Promise<Ala
       accept: "application/json",
       "X-QW-Api-Key": cred.apiKey,
     });
-  } catch (error) {
-    return { ok: false, kind: "transient", reason: `预警接口异常：${String(error)}` };
+  } catch {
+    // 第三方网络异常可能包含完整请求头，不能回传到状态或宿主日志。
+    return { ok: false, kind: "transient", reason: "预警接口请求异常" };
   }
   if (!result.ok) {
     const kind = classifyHttpFailure(result.reason);
@@ -414,7 +416,8 @@ export async function fetchAlarmsFromQWeather(deps: AlarmDeps = {}): Promise<Ala
         : kind === "rate-limit"
           ? "（触发频率或每日限额，将延后重试）"
           : "";
-    return { ok: false, kind, reason: `预警接口失败：${result.reason}${hint}` };
+    const code = /^HTTP \d{3}\b/.exec(result.reason)?.[0];
+    return { ok: false, kind, reason: `预警接口失败：${code ?? "网络或响应异常"}${hint}` };
   }
 
   try {
